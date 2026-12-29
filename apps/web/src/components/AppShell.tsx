@@ -1,0 +1,205 @@
+'use client';
+
+import Link from 'next/link';
+import { usePathname, useRouter } from 'next/navigation';
+import { useEffect, useState, type ReactNode } from 'react';
+import { api, clearSession, getStoredUser, getToken } from '@/lib/api';
+import type { UserDto } from '@/lib/types';
+import { cx, Spinner } from './ui';
+
+interface NavItem {
+  href: string;
+  label: string;
+  icon: ReactNode;
+}
+
+function Icon({ path }: { path: string }) {
+  return (
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" className="h-[18px] w-[18px]" aria-hidden="true">
+      <path d={path} />
+    </svg>
+  );
+}
+
+const NAV_ITEMS: NavItem[] = [
+  { href: '/dashboard', label: 'Dashboard', icon: <Icon path="M4 13h6V4H4v9Zm10 7h6V11h-6v9ZM4 20h6v-4H4v4ZM14 8h6V4h-6v4Z" /> },
+  { href: '/projects', label: 'Projects', icon: <Icon path="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V7Z" /> },
+  { href: '/agents', label: 'Agents', icon: <Icon path="M12 3v3m-6 3h12a2 2 0 0 1 2 2v7a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2v-7a2 2 0 0 1 2-2Zm4 5h.01M14 13h.01M9 17h6" /> },
+  { href: '/tasks/new', label: 'New task', icon: <Icon path="M12 5v14M5 12h14" /> },
+  { href: '/runs', label: 'Agent runs', icon: <Icon path="M3 12h4l2.5-7 5 14 2.5-7h4" /> },
+  { href: '/approvals', label: 'Approvals', icon: <Icon path="M9 12l2 2 4-4m6 2a9 9 0 1 1-18 0 9 9 0 0 1 18 0Z" /> },
+  { href: '/tools', label: 'Tool registry', icon: <Icon path="M14.7 6.3a4 4 0 0 0-5.4 5.4L4 17l3 3 5.3-5.3a4 4 0 0 0 5.4-5.4l-2.5 2.5-2.4-.6-.6-2.4 2.5-2.5Z" /> },
+  { href: '/settings', label: 'Settings', icon: <Icon path="M12 15a3 3 0 1 0 0-6 3 3 0 0 0 0 6Zm8-3a8 8 0 0 1-.1 1.2l2 1.5-2 3.4-2.3-.9a8 8 0 0 1-2.1 1.2L15 21h-4l-.5-2.6a8 8 0 0 1-2.1-1.2l-2.3.9-2-3.4 2-1.5A8 8 0 0 1 6 12a8 8 0 0 1 .1-1.2l-2-1.5 2-3.4 2.3.9a8 8 0 0 1 2.1-1.2L11 3h4l.5 2.6a8 8 0 0 1 2.1 1.2l2.3-.9 2 3.4-2 1.5c.1.4.1.8.1 1.2Z" /> },
+  { href: '/system', label: 'System status', icon: <Icon path="M4 5h16v6H4V5Zm0 8h16v6H4v-6ZM8 8h.01M8 16h.01" /> },
+];
+
+function isActive(pathname: string, href: string): boolean {
+  if (href === '/runs') return pathname === '/runs' || pathname.startsWith('/runs/');
+  if (href === '/projects') return pathname === '/projects' || pathname.startsWith('/projects/');
+  return pathname === href;
+}
+
+export function AppShell({ children }: { children: ReactNode }) {
+  const pathname = usePathname();
+  const router = useRouter();
+  const [ready, setReady] = useState(false);
+  const [user, setUser] = useState<UserDto | null>(null);
+  const [sidebarOpen, setSidebarOpen] = useState(false);
+  const [pendingApprovals, setPendingApprovals] = useState(0);
+
+  useEffect(() => {
+    if (!getToken()) {
+      router.replace('/login');
+      return;
+    }
+    setUser(getStoredUser());
+    setReady(true);
+    api<{ user: UserDto }>('/auth/me')
+      .then((response) => setUser(response.user))
+      .catch(() => undefined);
+  }, [router]);
+
+  useEffect(() => {
+    setSidebarOpen(false);
+  }, [pathname]);
+
+  useEffect(() => {
+    if (!ready) return;
+    let active = true;
+    const load = () => {
+      api<{ approvals: unknown[] }>('/approvals?status=pending&limit=50')
+        .then((response) => {
+          if (active) setPendingApprovals(response.approvals.length);
+        })
+        .catch(() => undefined);
+    };
+    load();
+    const timer = setInterval(load, 10000);
+    return () => {
+      active = false;
+      clearInterval(timer);
+    };
+  }, [ready, pathname]);
+
+  const signOut = () => {
+    clearSession();
+    router.replace('/login');
+  };
+
+  if (!ready) {
+    return (
+      <div className="flex min-h-screen items-center justify-center">
+        <Spinner className="h-6 w-6 text-ocean-600" />
+      </div>
+    );
+  }
+
+  const initials = (user?.name || user?.email || '?')
+    .split(/\s+/)
+    .map((part) => part[0])
+    .filter(Boolean)
+    .slice(0, 2)
+    .join('')
+    .toUpperCase();
+
+  return (
+    <div className="min-h-screen lg:flex">
+      {sidebarOpen && (
+        <div
+          className="fixed inset-0 z-30 bg-slate-900/40 lg:hidden"
+          onClick={() => setSidebarOpen(false)}
+          aria-hidden="true"
+        />
+      )}
+
+      <aside
+        className={cx(
+          'fixed inset-y-0 left-0 z-40 flex w-64 transform flex-col border-r border-slate-200 bg-white transition-transform lg:sticky lg:top-0 lg:h-screen lg:translate-x-0',
+          sidebarOpen ? 'translate-x-0' : '-translate-x-full',
+        )}
+      >
+        <Link href="/dashboard" className="flex items-center gap-2.5 px-5 py-5">
+          <span className="flex h-9 w-9 items-center justify-center rounded-xl bg-gradient-to-br from-ocean-500 to-ocean-700 text-sm font-bold text-white shadow-sm">
+            O
+          </span>
+          <span className="text-base font-semibold tracking-tight text-slate-900">OrchestAI</span>
+        </Link>
+
+        <nav className="flex-1 space-y-0.5 overflow-y-auto px-3 pb-4" aria-label="Main navigation">
+          {NAV_ITEMS.map((item) => {
+            const active = isActive(pathname, item.href);
+            return (
+              <Link
+                key={item.href}
+                href={item.href}
+                aria-current={active ? 'page' : undefined}
+                className={cx(
+                  'flex items-center gap-3 rounded-lg px-3 py-2 text-sm transition-colors',
+                  active
+                    ? 'bg-ocean-50 font-medium text-ocean-700'
+                    : 'text-slate-600 hover:bg-slate-100 hover:text-slate-900',
+                )}
+              >
+                <span className={active ? 'text-ocean-600' : 'text-slate-400'}>{item.icon}</span>
+                <span className="flex-1">{item.label}</span>
+                {item.href === '/approvals' && pendingApprovals > 0 && (
+                  <span className="rounded-full bg-amber-100 px-2 py-0.5 text-xs font-semibold text-amber-800">
+                    {pendingApprovals}
+                  </span>
+                )}
+              </Link>
+            );
+          })}
+        </nav>
+
+        <div className="border-t border-slate-100 p-4">
+          <div className="flex items-center gap-3">
+            <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-ocean-100 text-xs font-semibold text-ocean-700">
+              {initials}
+            </span>
+            <div className="min-w-0 flex-1">
+              <p className="truncate text-sm font-medium text-slate-800">{user?.name || 'Account'}</p>
+              <p className="truncate text-xs text-slate-500">{user?.email}</p>
+            </div>
+          </div>
+          <button
+            type="button"
+            onClick={signOut}
+            className="mt-3 w-full rounded-lg border border-slate-200 px-3 py-1.5 text-xs font-medium text-slate-600 transition-colors hover:bg-slate-50 hover:text-slate-900"
+          >
+            Sign out
+          </button>
+        </div>
+      </aside>
+
+      <div className="flex min-w-0 flex-1 flex-col">
+        <header className="sticky top-0 z-20 flex items-center justify-between gap-3 border-b border-slate-200 bg-white/90 px-4 py-3 backdrop-blur lg:hidden">
+          <button
+            type="button"
+            onClick={() => setSidebarOpen(true)}
+            className="rounded-lg p-2 text-slate-600 hover:bg-slate-100"
+            aria-label="Open navigation menu"
+          >
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" className="h-5 w-5" aria-hidden="true">
+              <path d="M4 6h16M4 12h16M4 18h16" />
+            </svg>
+          </button>
+          <Link href="/dashboard" className="flex items-center gap-2 text-sm font-semibold text-slate-900">
+            <span className="flex h-7 w-7 items-center justify-center rounded-lg bg-gradient-to-br from-ocean-500 to-ocean-700 text-xs font-bold text-white">
+              O
+            </span>
+            OrchestAI
+          </Link>
+          <Link
+            href="/tasks/new"
+            className="rounded-lg bg-ocean-600 px-2.5 py-1.5 text-xs font-medium text-white shadow-sm hover:bg-ocean-700"
+          >
+            New task
+          </Link>
+        </header>
+
+        <main className="mx-auto w-full max-w-7xl flex-1 px-4 py-6 sm:px-6 lg:px-8 lg:py-8">{children}</main>
+      </div>
+    </div>
+  );
+}

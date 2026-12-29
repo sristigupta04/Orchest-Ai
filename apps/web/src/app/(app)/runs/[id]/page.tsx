@@ -1,0 +1,508 @@
+'use client';
+
+import Link from 'next/link';
+import { useParams } from 'next/navigation';
+import { useCallback, useEffect, useState } from 'react';
+import { api, errorMessage } from '@/lib/api';
+import { formatDate, formatDuration, formatTime, prettyJson, relativeTime, statusLabel } from '@/lib/format';
+import type { ApprovalDto, RunDetail } from '@/lib/types';
+import {
+  Button,
+  Card,
+  CardHeader,
+  ConfirmDialog,
+  ErrorBanner,
+  Field,
+  JsonBlock,
+  LoadingBlock,
+  Modal,
+  PageHeader,
+  Textarea,
+} from '@/components/ui';
+import { StatusBadge } from '@/components/StatusBadge';
+
+const ACTIVE_STATUSES = ['queued', 'running', 'awaiting_approval'];
+
+export default function RunDetailPage() {
+  const params = useParams<{ id: string }>();
+  const runId = params.id;
+
+  const [run, setRun] = useState<RunDetail | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
+
+  const [decision, setDecision] = useState<{ type: 'approve' | 'reject'; approval: ApprovalDto } | null>(null);
+  const [note, setNote] = useState('');
+  const [deciding, setDeciding] = useState(false);
+  const [decisionError, setDecisionError] = useState<string | null>(null);
+
+  const [cancelOpen, setCancelOpen] = useState(false);
+  const [cancelling, setCancelling] = useState(false);
+  const [cancelError, setCancelError] = useState<string | null>(null);
+
+  const load = useCallback(
+    async (silent = false) => {
+      try {
+        const response = await api<{ run: RunDetail }>(`/runs/${runId}`);
+        setRun(response.run);
+        setError(null);
+      } catch (err) {
+        if (!silent) setError(errorMessage(err));
+      } finally {
+        setLoading(false);
+      }
+    },
+    [runId],
+  );
+
+  useEffect(() => {
+    void load();
+  }, [load]);
+
+  const isActive = run ? ACTIVE_STATUSES.includes(run.status) : true;
+
+  useEffect(() => {
+    if (!isActive) return;
+    const timer = setInterval(() => void load(true), 2500);
+    return () => clearInterval(timer);
+  }, [isActive, load]);
+
+  const openDecision = (type: 'approve' | 'reject', approval: ApprovalDto) => {
+    setDecision({ type, approval });
+    setNote('');
+    setDecisionError(null);
+  };
+
+  const submitDecision = async () => {
+    if (!decision) return;
+    setDeciding(true);
+    setDecisionError(null);
+    try {
+      await api(`/approvals/${decision.approval.id}/${decision.type}`, {
+        method: 'POST',
+        body: { note },
+      });
+      setDecision(null);
+      await load(true);
+    } catch (err) {
+      setDecisionError(errorMessage(err));
+    } finally {
+      setDeciding(false);
+    }
+  };
+
+  const submitCancel = async () => {
+    setCancelling(true);
+    setCancelError(null);
+    try {
+      await api(`/runs/${runId}/cancel`, { method: 'POST' });
+      setCancelOpen(false);
+      await load(true);
+    } catch (err) {
+      setCancelError(errorMessage(err));
+    } finally {
+      setCancelling(false);
+    }
+  };
+
+  if (loading && !run) {
+    return (
+      <div>
+        <PageHeader title="Agent run" />
+        <LoadingBlock label="Loading run details…" />
+      </div>
+    );
+  }
+
+  if (!run) {
+    return (
+      <div>
+        <PageHeader title="Agent run" />
+        <ErrorBanner message={error ?? 'Run not found'} onRetry={() => void load()} />
+      </div>
+    );
+  }
+
+  const hasOutputContent = typeof run.output?.content === 'string' && run.output.content.length > 0;
+
+  return (
+    <div>
+      <div className="mb-2">
+        <Link href="/runs" className="text-sm font-medium text-ocean-700 hover:text-ocean-800">
+          ← Agent runs
+        </Link>
+      </div>
+
+      <PageHeader
+        title={run.taskTitle ?? 'Agent run'}
+        description={`Run ${run.id} · project ${run.projectName ?? '—'}`}
+        actions={
+          <>
+            <StatusBadge status={run.status} />
+            {isActive && (
+              <Button
+                variant="danger-outline"
+                onClick={() => {
+                  setCancelError(null);
+                  setCancelOpen(true);
+                }}
+              >
+                Cancel run
+              </Button>
+            )}
+          </>
+        }
+      />
+
+      {error && (
+        <div className="mb-5">
+          <ErrorBanner message={error} onRetry={() => void load()} />
+        </div>
+      )}
+
+      {run.error && (
+        <div role="alert" className="mb-5 rounded-xl border border-rose-200 bg-rose-50 p-4 text-sm text-rose-800">
+          <p className="font-semibold">Error</p>
+          <p className="mt-1 break-words">{run.error}</p>
+        </div>
+      )}
+
+      {run.cancelRequested && !['cancelled', 'completed', 'failed', 'rejected'].includes(run.status) && (
+        <div className="mb-5 rounded-xl border border-amber-200 bg-amber-50 p-4 text-sm text-amber-800">
+          Cancellation was requested. The worker will stop at the next safe checkpoint.
+        </div>
+      )}
+
+      <div className="grid gap-6 xl:grid-cols-3">
+        <Card className="xl:col-span-2">
+          <CardHeader title="Execution summary" />
+          <dl className="grid gap-x-6 gap-y-4 p-5 sm:grid-cols-2 lg:grid-cols-3">
+            <div>
+              <dt className="text-xs uppercase tracking-wide text-slate-500">Project</dt>
+              <dd className="mt-1 text-sm text-slate-800">
+                {run.projectId ? (
+                  <Link href={`/projects/${run.projectId}`} className="font-medium text-ocean-700 hover:text-ocean-800">
+                    {run.projectName ?? run.projectId}
+                  </Link>
+                ) : (
+                  '—'
+                )}
+              </dd>
+            </div>
+            <div>
+              <dt className="text-xs uppercase tracking-wide text-slate-500">Agent</dt>
+              <dd className="mt-1 text-sm text-slate-800">{run.agentName ?? run.agent?.name ?? '—'}</dd>
+              {run.agent && (
+                <dd className="text-xs text-slate-500">
+                  {run.agent.provider} / {run.agent.model}
+                </dd>
+              )}
+            </div>
+            <div>
+              <dt className="text-xs uppercase tracking-wide text-slate-500">Attempt</dt>
+              <dd className="mt-1 text-sm text-slate-800">
+                {run.attempt + 1} / {run.maxAttempts}
+              </dd>
+            </div>
+            <div>
+              <dt className="text-xs uppercase tracking-wide text-slate-500">Queued</dt>
+              <dd className="mt-1 text-sm text-slate-800">{formatDate(run.queuedAt)}</dd>
+            </div>
+            <div>
+              <dt className="text-xs uppercase tracking-wide text-slate-500">Started</dt>
+              <dd className="mt-1 text-sm text-slate-800">{formatDate(run.startedAt)}</dd>
+            </div>
+            <div>
+              <dt className="text-xs uppercase tracking-wide text-slate-500">Finished</dt>
+              <dd className="mt-1 text-sm text-slate-800">{formatDate(run.finishedAt)}</dd>
+            </div>
+            <div>
+              <dt className="text-xs uppercase tracking-wide text-slate-500">Duration</dt>
+              <dd className="mt-1 text-sm text-slate-800">{formatDuration(run.startedAt, run.finishedAt)}</dd>
+            </div>
+            <div className="sm:col-span-2">
+              <dt className="text-xs uppercase tracking-wide text-slate-500">Task input</dt>
+              <dd className="mt-1">
+                <JsonBlock value={run.input} className="max-h-40" />
+              </dd>
+            </div>
+          </dl>
+        </Card>
+
+        <Card>
+          <CardHeader title="Output" description="Final result of the run." />
+          <div className="space-y-4 p-5">
+            {run.status === 'completed' && (
+              <>
+                {hasOutputContent ? (
+                  <div className="whitespace-pre-wrap break-words rounded-lg border border-slate-200 bg-slate-50 p-3 text-sm leading-relaxed text-slate-800">
+                    {run.output?.content}
+                  </div>
+                ) : (
+                  <p className="text-sm text-slate-500">The run completed without text output.</p>
+                )}
+                <dl className="grid grid-cols-2 gap-3 text-xs">
+                  <div>
+                    <dt className="text-slate-500">Provider</dt>
+                    <dd className="mt-0.5 font-medium text-slate-800">{run.output?.provider ?? '—'}</dd>
+                  </div>
+                  <div>
+                    <dt className="text-slate-500">Model</dt>
+                    <dd className="mt-0.5 break-all font-medium text-slate-800">{run.output?.model ?? '—'}</dd>
+                  </div>
+                  <div>
+                    <dt className="text-slate-500">Input tokens</dt>
+                    <dd className="mt-0.5 font-medium text-slate-800">{run.output?.usage?.inputTokens ?? '—'}</dd>
+                  </div>
+                  <div>
+                    <dt className="text-slate-500">Output tokens</dt>
+                    <dd className="mt-0.5 font-medium text-slate-800">{run.output?.usage?.outputTokens ?? '—'}</dd>
+                  </div>
+                </dl>
+                {run.output?.toolCalls && run.output.toolCalls.length > 0 && (
+                  <div>
+                    <p className="text-xs uppercase tracking-wide text-slate-500">Tool calls</p>
+                    <ul className="mt-1.5 space-y-1.5">
+                      {run.output.toolCalls.map((call) => (
+                        <li key={call.id} className="rounded-lg border border-slate-200 p-2 text-xs">
+                          <span className="font-mono font-medium text-slate-800">{call.name}</span>
+                          <pre className="mt-1 whitespace-pre-wrap break-words text-slate-500">
+                            {prettyJson(call.input)}
+                          </pre>
+                        </li>
+                      ))}
+                    </ul>
+                  </div>
+                )}
+              </>
+            )}
+            {run.status === 'awaiting_approval' && (
+              <p className="text-sm text-slate-600">
+                The run is paused. A tool action is waiting for human approval. Review the request in the approval
+                history below or in the{' '}
+                <Link href="/approvals" className="font-medium text-ocean-700 hover:text-ocean-800">
+                  approval inbox
+                </Link>
+                .
+              </p>
+            )}
+            {run.status === 'rejected' && (
+              <p className="text-sm text-slate-600">
+                The tool action was rejected. The tool was not executed and the run ended as rejected.
+              </p>
+            )}
+            {run.status === 'failed' && (
+              <p className="text-sm text-slate-600">The run failed. See the error message above and the logs below.</p>
+            )}
+            {run.status === 'cancelled' && (
+              <p className="text-sm text-slate-600">The run was cancelled before it finished.</p>
+            )}
+            {(run.status === 'queued' || run.status === 'running') && (
+              <p className="text-sm text-slate-600">
+                The run is {statusLabel(run.status)}. This page updates automatically.
+              </p>
+            )}
+          </div>
+        </Card>
+      </div>
+
+      <Card className="mt-6">
+        <CardHeader
+          title="Approval history"
+          description="Requests for tools that require human permission."
+        />
+        {run.approvals.length === 0 ? (
+          <p className="px-5 py-6 text-sm text-slate-500">No approval requests were created for this run.</p>
+        ) : (
+          <ul className="divide-y divide-slate-100">
+            {run.approvals.map((approval) => (
+              <li key={approval.id} className="p-5">
+                <div className="flex flex-wrap items-start justify-between gap-3">
+                  <div className="min-w-0">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <span className="font-mono text-sm font-semibold text-slate-900">{approval.toolName}</span>
+                      <StatusBadge status={approval.status} />
+                    </div>
+                    <p className="mt-1 text-sm text-slate-600">{approval.reason}</p>
+                    <p className="mt-1 text-xs text-slate-400">
+                      Requested {formatDate(approval.createdAt)}
+                      {approval.decidedAt
+                        ? ` · decided ${formatDate(approval.decidedAt)}`
+                        : ''}
+                    </p>
+                  </div>
+                  {approval.status === 'pending' && (
+                    <div className="flex gap-2">
+                      <Button size="sm" onClick={() => openDecision('approve', approval)}>
+                        Approve
+                      </Button>
+                      <Button size="sm" variant="danger-outline" onClick={() => openDecision('reject', approval)}>
+                        Reject
+                      </Button>
+                    </div>
+                  )}
+                </div>
+                <div className="mt-3">
+                  <p className="text-xs uppercase tracking-wide text-slate-500">Tool input</p>
+                  <JsonBlock value={approval.toolInput} className="mt-1" />
+                </div>
+                {approval.decisionNote && (
+                  <p className="mt-2 text-sm text-slate-600">
+                    <span className="font-medium text-slate-700">Decision note:</span> {approval.decisionNote}
+                  </p>
+                )}
+              </li>
+            ))}
+          </ul>
+        )}
+      </Card>
+
+      <div className="mt-6 grid gap-6 xl:grid-cols-2">
+        <Card>
+          <CardHeader title="Tool invocations" description="Records of requested and executed tools." />
+          {run.toolExecutions.length === 0 ? (
+            <p className="px-5 py-6 text-sm text-slate-500">No tool invocations for this run.</p>
+          ) : (
+            <ul className="divide-y divide-slate-100">
+              {run.toolExecutions.map((execution) => (
+                <li key={execution.id} className="p-5">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <span className="font-mono text-sm font-semibold text-slate-900">{execution.toolName}</span>
+                    <StatusBadge status={execution.status} />
+                  </div>
+                  <p className="mt-1 font-mono text-[11px] text-slate-400">{execution.id}</p>
+                  <div className="mt-3 grid gap-3 sm:grid-cols-2">
+                    <div>
+                      <p className="text-xs uppercase tracking-wide text-slate-500">Input</p>
+                      <JsonBlock value={execution.input} className="mt-1 max-h-44" />
+                    </div>
+                    <div>
+                      <p className="text-xs uppercase tracking-wide text-slate-500">Result</p>
+                      {execution.output !== null && execution.output !== undefined ? (
+                        <JsonBlock value={execution.output} className="mt-1 max-h-44" />
+                      ) : execution.error ? (
+                        <p className="mt-1 rounded-lg border border-rose-200 bg-rose-50 p-3 text-xs text-rose-700">
+                          {execution.error}
+                        </p>
+                      ) : (
+                        <p className="mt-1 text-xs text-slate-400">No result recorded.</p>
+                      )}
+                    </div>
+                  </div>
+                  <p className="mt-2 text-xs text-slate-400">
+                    Started {execution.startedAt ? formatDate(execution.startedAt) : '—'} · Finished{' '}
+                    {execution.finishedAt ? formatDate(execution.finishedAt) : '—'}
+                  </p>
+                </li>
+              ))}
+            </ul>
+          )}
+        </Card>
+
+        <Card>
+          <CardHeader
+            title="Execution logs"
+            description="Chronological log of the run. Updates automatically while the run is active."
+          />
+          {run.logs.length === 0 ? (
+            <p className="px-5 py-6 text-sm text-slate-500">No logs yet.</p>
+          ) : (
+            <ul className="max-h-[560px] divide-y divide-slate-100 overflow-y-auto scrollbar-thin">
+              {run.logs.map((log) => (
+                <li key={log.id} className="px-5 py-2.5">
+                  <div className="flex items-center gap-2">
+                    <span className="font-mono text-[11px] text-slate-400" title={formatDate(log.createdAt)}>
+                      {formatTime(log.createdAt)}
+                    </span>
+                    <StatusBadge status={log.level} withDot={false} />
+                    <span className="text-[11px] text-slate-400">{relativeTime(log.createdAt)}</span>
+                  </div>
+                  <p className="mt-1 break-words text-sm leading-snug text-slate-700">{log.message}</p>
+                  {log.data !== null && log.data !== undefined && (
+                    <details className="mt-1">
+                      <summary className="cursor-pointer text-[11px] font-medium text-slate-400 hover:text-slate-600">
+                        Details
+                      </summary>
+                      <JsonBlock value={log.data} className="mt-1 max-h-40" />
+                    </details>
+                  )}
+                </li>
+              ))}
+            </ul>
+          )}
+        </Card>
+      </div>
+
+      <Modal
+        open={decision !== null}
+        onClose={() => setDecision(null)}
+        title={decision?.type === 'approve' ? 'Approve tool action' : 'Reject tool action'}
+        description={
+          decision?.type === 'approve'
+            ? 'The worker will resume the run and execute the real tool.'
+            : 'The run ends as rejected. The tool will not be executed.'
+        }
+        footer={
+          <>
+            <Button variant="secondary" onClick={() => setDecision(null)} disabled={deciding}>
+              Cancel
+            </Button>
+            <Button
+              variant={decision?.type === 'approve' ? 'primary' : 'danger'}
+              onClick={() => void submitDecision()}
+              loading={deciding}
+            >
+              {decision?.type === 'approve' ? 'Approve and run tool' : 'Reject action'}
+            </Button>
+          </>
+        }
+      >
+        {decision && (
+          <div className="space-y-4">
+            <div className="rounded-lg border border-slate-200 bg-slate-50 p-3 text-sm">
+              <p>
+                Tool: <span className="font-mono font-semibold text-slate-900">{decision.approval.toolName}</span>
+              </p>
+              <p className="mt-1 text-xs text-slate-600">{decision.approval.reason}</p>
+            </div>
+            <JsonBlock value={decision.approval.toolInput} className="max-h-40" />
+            <Field label="Note (optional)" htmlFor="decision-note">
+              <Textarea
+                id="decision-note"
+                value={note}
+                onChange={(event) => setNote(event.target.value)}
+                placeholder="Why are you approving or rejecting this action?"
+                className="min-h-[80px]"
+                maxLength={2000}
+              />
+            </Field>
+            {decisionError && (
+              <p role="alert" className="rounded-lg border border-rose-200 bg-rose-50 px-3 py-2 text-sm text-rose-700">
+                {decisionError}
+              </p>
+            )}
+          </div>
+        )}
+      </Modal>
+
+      <ConfirmDialog
+        open={cancelOpen}
+        title="Cancel run"
+        confirmLabel="Cancel run"
+        cancelLabel="Keep run"
+        loading={cancelling}
+        onCancel={() => setCancelOpen(false)}
+        onConfirm={() => void submitCancel()}
+        description={
+          <div className="space-y-2">
+            <p>
+              Cancel this run? Pending approvals are cancelled and the tool will not execute. A running step stops at
+              the next safe checkpoint.
+            </p>
+            {cancelError && <p className="text-sm font-medium text-rose-600">{cancelError}</p>}
+          </div>
+        }
+      />
+    </div>
+  );
+}

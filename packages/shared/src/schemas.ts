@@ -1,0 +1,129 @@
+import { z } from 'zod';
+
+/** Shared validation schemas used by the API and the frontend forms. */
+
+export const emailSchema = z
+  .string()
+  .trim()
+  .email('Enter a valid email address')
+  .max(254)
+  .transform((value) => value.toLowerCase());
+
+export const passwordSchema = z
+  .string()
+  .min(8, 'Password must be at least 8 characters')
+  .max(128, 'Password must be at most 128 characters');
+
+export const registerSchema = z.object({
+  name: z.string().trim().min(2, 'Name must be at least 2 characters').max(80),
+  email: emailSchema,
+  password: passwordSchema,
+});
+
+export const loginSchema = z.object({
+  email: emailSchema,
+  password: z.string().min(1, 'Password is required').max(128),
+});
+
+export const idParamSchema = z.object({
+  id: z.string().min(1).max(64),
+});
+
+export const listQuerySchema = z.object({
+  limit: z.coerce.number().int().min(1).max(100).default(20),
+  offset: z.coerce.number().int().min(0).max(100000).default(0),
+});
+
+export const projectConfigSchema = z
+  .object({
+    defaultAgentId: z.string().min(1).max(64).nullable().optional(),
+    maxAttempts: z.number().int().min(1).max(5).optional(),
+  })
+  .strict();
+
+export const createProjectSchema = z.object({
+  name: z.string().trim().min(1, 'Name is required').max(100),
+  description: z.string().trim().max(2000).optional().default(''),
+  config: projectConfigSchema.optional(),
+});
+
+export const updateProjectSchema = z
+  .object({
+    name: z.string().trim().min(1, 'Name is required').max(100).optional(),
+    description: z.string().trim().max(2000).optional(),
+    config: projectConfigSchema.optional(),
+  })
+  .refine((value) => Object.keys(value).length > 0, { message: 'Provide at least one field to update' });
+
+export const providerNameSchema = z.enum(['mock', 'anthropic']);
+
+export const createAgentSchema = z.object({
+  name: z.string().trim().min(2, 'Name must be at least 2 characters').max(80),
+  description: z.string().trim().max(2000).optional().default(''),
+  systemPrompt: z.string().trim().min(1, 'System instructions are required').max(8000),
+  provider: providerNameSchema,
+  model: z.string().trim().min(1, 'Model is required').max(120),
+  temperature: z.number().min(0).max(2).nullable().optional(),
+  tools: z
+    .array(z.string().trim().min(1).max(64))
+    .max(20)
+    .optional()
+    .default([]),
+  enabled: z.boolean().optional().default(true),
+});
+
+export const updateAgentSchema = z
+  .object({
+    name: z.string().trim().min(2, 'Name must be at least 2 characters').max(80).optional(),
+    description: z.string().trim().max(2000).optional(),
+    systemPrompt: z.string().trim().min(1, 'System instructions are required').max(8000).optional(),
+    provider: providerNameSchema.optional(),
+    model: z.string().trim().min(1, 'Model is required').max(120).optional(),
+    temperature: z.number().min(0).max(2).nullable().optional(),
+    tools: z
+      .array(z.string().trim().min(1).max(64))
+      .max(20)
+      .optional(),
+    enabled: z.boolean().optional(),
+  })
+  .refine((value) => Object.keys(value).length > 0, { message: 'Provide at least one field to update' });
+
+export const createTaskSchema = z.object({
+  projectId: z.string().min(1, 'Project is required').max(64),
+  title: z.string().trim().min(1, 'Title is required').max(160),
+  description: z.string().trim().min(1, 'Instructions are required').max(8000),
+  agentId: z.string().min(1).max(64).optional(),
+  input: z.record(z.unknown()).optional(),
+});
+
+export const approvalDecisionSchema = z.object({
+  note: z.string().trim().max(2000).optional().default(''),
+});
+
+export const updateToolSchema = z
+  .object({
+    enabled: z.boolean().optional(),
+    requiresApproval: z.boolean().optional(),
+  })
+  .refine((value) => Object.keys(value).length > 0, { message: 'Provide at least one field to update' });
+
+export const approvalListQuerySchema = z.object({
+  status: z.enum(['pending', 'approved', 'rejected', 'cancelled', 'all']).optional().default('pending'),
+  limit: z.coerce.number().int().min(1).max(100).default(50),
+});
+
+export const runListQuerySchema = z.object({
+  status: z.enum(['queued', 'running', 'awaiting_approval', 'completed', 'failed', 'rejected', 'cancelled', 'all']).optional(),
+  projectId: z.string().min(1).max(64).optional(),
+  limit: z.coerce.number().int().min(1).max(100).default(25),
+});
+
+export type RegisterInput = z.infer<typeof registerSchema>;
+export type LoginInput = z.infer<typeof loginSchema>;
+export type CreateProjectInput = z.infer<typeof createProjectSchema>;
+export type UpdateProjectInput = z.infer<typeof updateProjectSchema>;
+export type CreateAgentInput = z.infer<typeof createAgentSchema>;
+export type UpdateAgentInput = z.infer<typeof updateAgentSchema>;
+export type CreateTaskInput = z.infer<typeof createTaskSchema>;
+export type ApprovalDecisionInput = z.infer<typeof approvalDecisionSchema>;
+export type UpdateToolInput = z.infer<typeof updateToolSchema>;

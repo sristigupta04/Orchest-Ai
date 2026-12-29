@@ -1,0 +1,176 @@
+import type { FastifyInstance } from 'fastify';
+import { approvalDecisionSchema, approvalListQuerySchema, idParamSchema } from '@orchestai/shared';
+import { parseInput } from '../lib/parse.js';
+import { conflict, notFound, serviceUnavailable } from '../errors.js';
+import { approvalRunInclude, shapeApproval } from '../serializers.js';
+
+export async function approvalRoutes(app: FastifyInstance): Promise<void> {
+  app.get('/approvals', { preHandler: app.authenticate }, async (request) => {
+    const query = parseInput(approvalListQuerySchema, request.query);
+    const approvals = await app.prisma.approvalRequest.findMany({
+      where: {
+        ...(query.status !== 'all' ? { status: query.status } : {}),
+        run: { project: { userId: request.user!.id } },
+      },
+      orderBy: { createdAt: 'desc' },
+      take: query.limit,
+      include: approvalRunInclude,
+    });
+    return { approvals: approvals.map((approval) => shapeApproval(approval)) };
+  });
+
+  app.get('/approvals/:id', { preHandler: app.authenticate }, async (request) => {
+    const { id } = parseInput(idParamSchema, request.params);
+    const approval = await app.prisma.approvalRequest.findFirst({
+      where: { id, run: { project: { userId: request.user!.id } } },
+      include: approvalRunInclude,
+    });
+    if (!approval) throw notFound('Approval request');
+    return { approval: shapeApproval(approval) };
+  });
+
+  app.post('/approvals/:id/approve', { preHandler: app.authenticate }, async (request) => {
+    const { id } = parseInput(idParamSchema, request.params);
+    const body = parseInput(approvalDecisionSchema, request.body ?? {});
+    const userId = request.user!.id;
+
+    const approval = await app.prisma.approvalRequest.findFirst({
+      where: { id, run: { project: { userId } } },
+      include: { run: { include: { task: { select: { id: true } } } } },
+    });
+    if (!approval) throw notFound('Approval request');
+    if (approval.status !== 'pending') {
+      throw conflict('APPROVAL_ALREADY_DECIDED', `This approval request is already ${approval.status}`);
+    }
+    if (!['awaiting_approval', 'running'].includes(approval.run.status)) {
+      throw conflict('RUN_NOT_AWAITING_APPROVAL', `The run is ${approval.run.status} and cannot be approved`);
+    }
+
+    const now = new Date();
+    await app.prisma.$transaction(async (tx) => {
+      const updated = await tx.approvalRequest.updateMany({
+        where: { id, status: 'pending' },
+        data: {
+          status: 'approved',
+          decidedByUserId: userId,
+          decidedAt: now,
+          decisionNote: body.note || null,
+        },
+      });
+      if (updated.count === 0) {
+        throw conflict('APPROVAL_ALREADY_DECIDED', 'This approval request was already decided');
+      }
+      await tx.agentRun.update({
+        where: { id: approval.runId },
+        data: { status: 'running', error: null },
+      });
+      await tx.task.update({ where: { id: approval.run.taskId }, data: { status: 'running' } });
+      await tx.executionLog.create({
+        data: {
+          runId: approval.runId,
+          level: 'info',
+          message: `Approval granted for tool "${approval.toolName}" by ${request.user!.email}.`,
+          data: { approvalId: approval.id, toolName: approval.toolName, note: body.note || null },
+        },
+      });
+    });
+
+    try {
+      await app.publisher.publish({
+        runId: approval.runId,
+        kind: 'resume',
+        approvalId: approval.id,
+        attempt: 0,
+        reason: 'approved',
+      });
+    } catch (error) {
+      app.appLog.error('Failed to enqueue resume job after approval', {
+        approvalId: approval.id,
+        error: error instanceof Error ? error.message : String(error),
+      });
+      // Roll back so the user can retry the decision once the queue is back.
+      await app.prisma.$transaction([
+        app.prisma.approvalRequest.update({
+          where: { id },
+          data: { status: 'pending', decidedByUserId: null, decidedAt: null, decisionNote: null },
+        }),
+        app.prisma.agentRun.update({
+          where: { id: approval.runId },
+          data: { status: 'awaiting_approval' },
+        }),
+        app.prisma.task.update({ where: { id: approval.run.taskId }, data: { status: 'awaiting_approval' } }),
+      ]);
+      throw serviceUnavailable(
+        'QUEUE_UNAVAILABLE',
+        'The job queue is unavailable. The approval was not applied. Try again after RabbitMQ is back.',
+      );
+    }
+
+    const updated = await app.prisma.approvalRequest.findUnique({
+      where: { id },
+      include: approvalRunInclude,
+    });
+    return { approval: updated ? shapeApproval(updated) : null };
+  });
+
+  app.post('/approvals/:id/reject', { preHandler: app.authenticate }, async (request) => {
+    const { id } = parseInput(idParamSchema, request.params);
+    const body = parseInput(approvalDecisionSchema, request.body ?? {});
+    const userId = request.user!.id;
+
+    const approval = await app.prisma.approvalRequest.findFirst({
+      where: { id, run: { project: { userId } } },
+      include: { run: { include: { task: { select: { id: true } } } } },
+    });
+    if (!approval) throw notFound('Approval request');
+    if (approval.status !== 'pending') {
+      throw conflict('APPROVAL_ALREADY_DECIDED', `This approval request is already ${approval.status}`);
+    }
+
+    const now = new Date();
+    await app.prisma.$transaction(async (tx) => {
+      const updated = await tx.approvalRequest.updateMany({
+        where: { id, status: 'pending' },
+        data: {
+          status: 'rejected',
+          decidedByUserId: userId,
+          decidedAt: now,
+          decisionNote: body.note || null,
+        },
+      });
+      if (updated.count === 0) {
+        throw conflict('APPROVAL_ALREADY_DECIDED', 'This approval request was already decided');
+      }
+      if (approval.toolExecutionId) {
+        await tx.toolExecution.updateMany({
+          where: { id: approval.toolExecutionId, status: { in: ['awaiting_approval'] } },
+          data: { status: 'rejected', error: 'Rejected by user. The tool was not executed.', finishedAt: now },
+        });
+      }
+      await tx.agentRun.update({
+        where: { id: approval.runId },
+        data: {
+          status: 'rejected',
+          error: `Tool action "${approval.toolName}" was rejected by ${request.user!.email}. The tool was not executed.`,
+          finishedAt: now,
+        },
+      });
+      await tx.task.update({ where: { id: approval.run.taskId }, data: { status: 'rejected' } });
+      await tx.executionLog.create({
+        data: {
+          runId: approval.runId,
+          level: 'warn',
+          message: `Approval rejected for tool "${approval.toolName}" by ${request.user!.email}. The tool was not executed.`,
+          data: { approvalId: approval.id, toolName: approval.toolName, note: body.note || null },
+        },
+      });
+    });
+
+    // No job is published on rejection: the worker never resumes this run.
+    const updated = await app.prisma.approvalRequest.findUnique({
+      where: { id },
+      include: approvalRunInclude,
+    });
+    return { approval: updated ? shapeApproval(updated) : null };
+  });
+}

@@ -1,0 +1,234 @@
+// OrchestAI database schema
+// Run `npm run db:migrate` to apply migrations and `npm run db:seed` for dev data.
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+enum RunStatus {
+  queued
+  running
+  awaiting_approval
+  completed
+  failed
+  rejected
+  cancelled
+}
+
+enum ApprovalStatus {
+  pending
+  approved
+  rejected
+  cancelled
+}
+
+enum ToolExecutionStatus {
+  awaiting_approval
+  running
+  succeeded
+  failed
+  rejected
+  cancelled
+}
+
+enum LogLevel {
+  debug
+  info
+  warn
+  error
+}
+
+model User {
+  id           String          @id @default(cuid())
+  email        String          @unique
+  name         String
+  passwordHash String
+  role         String          @default("member")
+  createdAt    DateTime        @default(now())
+  updatedAt    DateTime        @updatedAt
+  projects     Project[]
+  approvals    ApprovalRequest[] @relation("ApprovalDecidedBy")
+}
+
+model Project {
+  id          String     @id @default(cuid())
+  name        String
+  description String     @default("")
+  config      Json       @default("{}")
+  userId      String
+  user        User       @relation(fields: [userId], references: [id], onDelete: Cascade)
+  tasks       Task[]
+  runs        AgentRun[]
+  createdAt   DateTime   @default(now())
+  updatedAt   DateTime   @updatedAt
+
+  @@index([userId])
+  @@index([createdAt])
+}
+
+model AgentProfile {
+  id           String   @id @default(cuid())
+  name         String   @unique
+  description  String   @default("")
+  systemPrompt String
+  provider     String   @default("mock")
+  model        String   @default("mock-orchestrator")
+  temperature  Float?
+  tools        String[] @default([])
+  enabled      Boolean  @default(true)
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+  tasks        Task[]
+  runs         AgentRun[]
+}
+
+model Task {
+  id          String        @id @default(cuid())
+  projectId   String
+  project     Project       @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  agentId     String
+  agent       AgentProfile  @relation(fields: [agentId], references: [id], onDelete: Restrict)
+  title       String
+  description String
+  input       Json          @default("{}")
+  status      RunStatus     @default(queued)
+  createdAt   DateTime      @default(now())
+  updatedAt   DateTime      @updatedAt
+  runs        AgentRun[]
+
+  @@index([projectId, createdAt])
+  @@index([status])
+  @@index([agentId])
+}
+
+model AgentRun {
+  id              String          @id @default(cuid())
+  taskId          String
+  task            Task            @relation(fields: [taskId], references: [id], onDelete: Cascade)
+  projectId       String
+  project         Project         @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  agentId         String
+  agent           AgentProfile    @relation(fields: [agentId], references: [id], onDelete: Restrict)
+  status          RunStatus       @default(queued)
+  input           Json            @default("{}")
+  output          Json?
+  plan            Json?
+  error           String?
+  attempt         Int             @default(0)
+  maxAttempts     Int             @default(3)
+  cancelRequested Boolean         @default(false)
+  queuedAt        DateTime        @default(now())
+  startedAt       DateTime?
+  finishedAt      DateTime?
+  createdAt       DateTime        @default(now())
+  updatedAt       DateTime        @updatedAt
+  logs            ExecutionLog[]
+  toolExecutions  ToolExecution[]
+  approvals       ApprovalRequest[]
+
+  @@index([status])
+  @@index([taskId])
+  @@index([projectId, createdAt])
+  @@index([createdAt])
+}
+
+model ToolDefinition {
+  id               String   @id @default(cuid())
+  name             String   @unique
+  description      String
+  inputSchema      Json
+  permissions      String[] @default([])
+  requiresApproval Boolean  @default(true)
+  enabled          Boolean  @default(true)
+  requiredEnv      String[] @default([])
+  createdAt        DateTime @default(now())
+  updatedAt        DateTime @updatedAt
+}
+
+model ToolExecution {
+  id         String              @id @default(cuid())
+  runId      String
+  run        AgentRun            @relation(fields: [runId], references: [id], onDelete: Cascade)
+  toolName   String
+  callId     String?
+  input      Json
+  output     Json?
+  status     ToolExecutionStatus @default(awaiting_approval)
+  error      String?
+  startedAt  DateTime?
+  finishedAt DateTime?
+  createdAt  DateTime            @default(now())
+  updatedAt  DateTime            @updatedAt
+  approval   ApprovalRequest?    @relation("ApprovalToolExecution")
+
+  @@index([runId])
+  @@index([status])
+  @@index([toolName])
+  @@unique([runId, callId])
+}
+
+model ApprovalRequest {
+  id              String         @id @default(cuid())
+  runId           String
+  run             AgentRun       @relation(fields: [runId], references: [id], onDelete: Cascade)
+  toolExecutionId String?        @unique
+  toolExecution   ToolExecution? @relation("ApprovalToolExecution", fields: [toolExecutionId], references: [id], onDelete: SetNull)
+  toolName        String
+  toolInput       Json
+  reason          String         @default("")
+  status          ApprovalStatus @default(pending)
+  decidedByUserId String?
+  decidedBy       User?          @relation("ApprovalDecidedBy", fields: [decidedByUserId], references: [id], onDelete: SetNull)
+  decidedAt       DateTime?
+  decisionNote    String?
+  createdAt       DateTime       @default(now())
+  updatedAt       DateTime       @updatedAt
+
+  @@index([status])
+  @@index([runId])
+  @@index([createdAt])
+}
+
+model ExecutionLog {
+  id        String    @id @default(cuid())
+  runId     String
+  run       AgentRun  @relation(fields: [runId], references: [id], onDelete: Cascade)
+  level     LogLevel  @default(info)
+  message   String
+  data      Json?
+  createdAt DateTime  @default(now())
+
+  @@index([runId, createdAt])
+  @@index([createdAt])
+}
+
+model ProviderSetting {
+  id        String   @id @default(cuid())
+  provider  String   @unique
+  label     String
+  baseUrl   String?
+  model     String?
+  apiKeyEnv String?
+  enabled   Boolean  @default(true)
+  isDefault Boolean  @default(false)
+  notes     String   @default("")
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+}
+
+model WorkerHeartbeat {
+  workerId      String   @id
+  hostname      String
+  pid           Int
+  status        String   @default("idle")
+  currentRunId  String?
+  processedJobs Int      @default(0)
+  failedJobs    Int      @default(0)
+  startedAt     DateTime @default(now())
+  lastSeenAt    DateTime @default(now())
+}

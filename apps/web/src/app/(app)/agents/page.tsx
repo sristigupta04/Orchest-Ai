@@ -1,0 +1,459 @@
+'use client';
+
+import { useCallback, useEffect, useState, type FormEvent } from 'react';
+import { createAgentSchema, updateAgentSchema } from '@orchestai/shared';
+import { api, errorMessage } from '@/lib/api';
+import { formatDate } from '@/lib/format';
+import type { AgentProfileDto, ToolInfoDto } from '@/lib/types';
+import {
+  Button,
+  Card,
+  ConfirmDialog,
+  EmptyState,
+  ErrorBanner,
+  Field,
+  Input,
+  LoadingBlock,
+  Modal,
+  PageHeader,
+  Select,
+  Textarea,
+} from '@/components/ui';
+import { StatusBadge } from '@/components/StatusBadge';
+
+interface AgentFormState {
+  name: string;
+  description: string;
+  systemPrompt: string;
+  provider: 'mock' | 'anthropic';
+  model: string;
+  temperature: string;
+  tools: string[];
+  enabled: boolean;
+}
+
+const EMPTY_FORM: AgentFormState = {
+  name: '',
+  description: '',
+  systemPrompt: '',
+  provider: 'mock',
+  model: 'mock-orchestrator',
+  temperature: '',
+  tools: [],
+  enabled: true,
+};
+
+const DEFAULT_PROMPT =
+  'You are a helpful general-purpose assistant. Answer clearly and concisely.';
+
+export default function AgentsPage() {
+  const [agents, setAgents] = useState<AgentProfileDto[] | null>(null);
+  const [tools, setTools] = useState<ToolInfoDto[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
+  const [actionError, setActionError] = useState<string | null>(null);
+
+  const [formOpen, setFormOpen] = useState(false);
+  const [editing, setEditing] = useState<AgentProfileDto | null>(null);
+  const [form, setForm] = useState<AgentFormState>(EMPTY_FORM);
+  const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
+  const [formError, setFormError] = useState<string | null>(null);
+  const [saving, setSaving] = useState(false);
+
+  const [deleting, setDeleting] = useState<AgentProfileDto | null>(null);
+  const [deleteLoading, setDeleteLoading] = useState(false);
+  const [deleteError, setDeleteError] = useState<string | null>(null);
+
+  const load = useCallback(async () => {
+    try {
+      const [agentsResponse, toolsResponse] = await Promise.all([
+        api<{ agents: AgentProfileDto[] }>('/agents'),
+        api<{ tools: ToolInfoDto[] }>('/tools'),
+      ]);
+      setAgents(agentsResponse.agents);
+      setTools(toolsResponse.tools);
+      setError(null);
+    } catch (err) {
+      setError(errorMessage(err));
+    } finally {
+      setLoading(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    void load();
+  }, [load]);
+
+  const openCreate = () => {
+    setEditing(null);
+    setForm({ ...EMPTY_FORM, systemPrompt: DEFAULT_PROMPT, tools: tools.filter((tool) => tool.enabled).map((tool) => tool.name) });
+    setFieldErrors({});
+    setFormError(null);
+    setFormOpen(true);
+  };
+
+  const openEdit = (agent: AgentProfileDto) => {
+    setEditing(agent);
+    setForm({
+      name: agent.name,
+      description: agent.description,
+      systemPrompt: agent.systemPrompt,
+      provider: agent.provider === 'anthropic' ? 'anthropic' : 'mock',
+      model: agent.model,
+      temperature: agent.temperature === null || agent.temperature === undefined ? '' : String(agent.temperature),
+      tools: [...agent.tools],
+      enabled: agent.enabled,
+    });
+    setFieldErrors({});
+    setFormError(null);
+    setFormOpen(true);
+  };
+
+  const toggleTool = (name: string) => {
+    setForm((current) => ({
+      ...current,
+      tools: current.tools.includes(name)
+        ? current.tools.filter((item) => item !== name)
+        : [...current.tools, name],
+    }));
+  };
+
+  const onSubmit = async (event: FormEvent) => {
+    event.preventDefault();
+    setFormError(null);
+    setFieldErrors({});
+    const temperatureValue = form.temperature.trim() === '' ? null : Number(form.temperature);
+    const payload = {
+      name: form.name,
+      description: form.description,
+      systemPrompt: form.systemPrompt,
+      provider: form.provider,
+      model: form.model,
+      temperature: temperatureValue,
+      tools: form.tools,
+      enabled: form.enabled,
+    };
+    const schema = editing ? updateAgentSchema : createAgentSchema;
+    const parsed = schema.safeParse(payload);
+    if (!parsed.success) {
+      const errors: Record<string, string> = {};
+      for (const issue of parsed.error.issues) {
+        const key = issue.path.join('.') || 'form';
+        if (!errors[key]) errors[key] = issue.message;
+      }
+      setFieldErrors(errors);
+      return;
+    }
+    setSaving(true);
+    try {
+      if (editing) {
+        await api(`/agents/${editing.id}`, { method: 'PATCH', body: parsed.data });
+      } else {
+        await api('/agents', { method: 'POST', body: parsed.data });
+      }
+      setFormOpen(false);
+      await load();
+    } catch (err) {
+      setFormError(errorMessage(err));
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const toggleEnabled = async (agent: AgentProfileDto) => {
+    setActionError(null);
+    try {
+      await api(`/agents/${agent.id}`, { method: 'PATCH', body: { enabled: !agent.enabled } });
+      await load();
+    } catch (err) {
+      setActionError(errorMessage(err));
+    }
+  };
+
+  const onDelete = async () => {
+    if (!deleting) return;
+    setDeleteLoading(true);
+    setDeleteError(null);
+    try {
+      await api(`/agents/${deleting.id}`, { method: 'DELETE' });
+      setDeleting(null);
+      await load();
+    } catch (err) {
+      setDeleteError(errorMessage(err));
+    } finally {
+      setDeleteLoading(false);
+    }
+  };
+
+  return (
+    <div>
+      <PageHeader
+        title="Agents"
+        description="Agent profiles define the system instructions, model provider and the tools an agent may use."
+        actions={<Button onClick={openCreate}>New agent</Button>}
+      />
+
+      {error && (
+        <div className="mb-5">
+          <ErrorBanner message={error} onRetry={() => void load()} />
+        </div>
+      )}
+      {actionError && (
+        <div className="mb-5">
+          <ErrorBanner message={actionError} />
+        </div>
+      )}
+
+      {loading && !agents ? (
+        <LoadingBlock label="Loading agents…" />
+      ) : !agents || agents.length === 0 ? (
+        <Card>
+          <EmptyState
+            title="No agents yet"
+            description="Create an agent profile to start running tasks."
+            action={<Button onClick={openCreate}>Create an agent</Button>}
+          />
+        </Card>
+      ) : (
+        <div className="grid gap-4 lg:grid-cols-2">
+          {agents.map((agent) => (
+            <Card key={agent.id} className="flex flex-col p-5">
+              <div className="flex items-start justify-between gap-3">
+                <div className="min-w-0">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <h2 className="text-base font-semibold text-slate-900">{agent.name}</h2>
+                    <StatusBadge status={agent.enabled ? 'enabled' : 'disabled'} />
+                  </div>
+                  <p className="mt-1 text-sm text-slate-600">{agent.description || 'No description.'}</p>
+                </div>
+              </div>
+
+              <dl className="mt-4 grid grid-cols-2 gap-3 text-sm">
+                <div className="rounded-lg bg-slate-50 px-3 py-2">
+                  <dt className="text-xs text-slate-500">Provider</dt>
+                  <dd className="mt-0.5 font-medium text-slate-800">
+                    {agent.provider}
+                    {agent.provider === 'anthropic' ? ' (real provider)' : ' (local)'}
+                  </dd>
+                </div>
+                <div className="rounded-lg bg-slate-50 px-3 py-2">
+                  <dt className="text-xs text-slate-500">Model</dt>
+                  <dd className="mt-0.5 truncate font-mono text-xs font-medium text-slate-800">{agent.model}</dd>
+                </div>
+              </dl>
+
+              <div className="mt-3">
+                <p className="text-xs font-medium uppercase tracking-wide text-slate-500">Tools</p>
+                <div className="mt-1.5 flex flex-wrap gap-1.5">
+                  {agent.tools.length === 0 ? (
+                    <span className="text-xs text-slate-400">No tools</span>
+                  ) : (
+                    agent.tools.map((tool) => (
+                      <span
+                        key={tool}
+                        className="rounded-md bg-ocean-50 px-2 py-0.5 font-mono text-xs text-ocean-700 ring-1 ring-inset ring-ocean-100"
+                      >
+                        {tool}
+                      </span>
+                    ))
+                  )}
+                </div>
+              </div>
+
+              <details className="mt-3">
+                <summary className="cursor-pointer text-xs font-medium text-slate-500 hover:text-slate-700">
+                  System instructions
+                </summary>
+                <pre className="mt-2 max-h-40 overflow-auto whitespace-pre-wrap rounded-lg border border-slate-200 bg-slate-50 p-3 text-xs leading-relaxed text-slate-700">
+                  {agent.systemPrompt}
+                </pre>
+              </details>
+
+              <div className="mt-4 flex flex-wrap items-center justify-between gap-2 border-t border-slate-100 pt-4">
+                <span className="text-xs text-slate-400">Updated {formatDate(agent.updatedAt)}</span>
+                <div className="flex items-center gap-1.5">
+                  <Button variant="ghost" size="sm" onClick={() => void toggleEnabled(agent)}>
+                    {agent.enabled ? 'Disable' : 'Enable'}
+                  </Button>
+                  <Button variant="secondary" size="sm" onClick={() => openEdit(agent)}>
+                    Edit
+                  </Button>
+                  <Button
+                    variant="ghost"
+                    size="sm"
+                    className="text-rose-600 hover:bg-rose-50 hover:text-rose-700"
+                    onClick={() => {
+                      setDeleteError(null);
+                      setDeleting(agent);
+                    }}
+                  >
+                    Delete
+                  </Button>
+                </div>
+              </div>
+            </Card>
+          ))}
+        </div>
+      )}
+
+      <Modal
+        open={formOpen}
+        onClose={() => setFormOpen(false)}
+        title={editing ? 'Edit agent' : 'New agent'}
+        description="Choose the provider, model and the tools this agent may request."
+        size="lg"
+        footer={
+          <>
+            <Button variant="secondary" onClick={() => setFormOpen(false)} disabled={saving}>
+              Cancel
+            </Button>
+            <Button type="submit" form="agent-form" loading={saving}>
+              {editing ? 'Save changes' : 'Create agent'}
+            </Button>
+          </>
+        }
+      >
+        <form id="agent-form" onSubmit={onSubmit} className="space-y-4" noValidate>
+          <div className="grid gap-4 sm:grid-cols-2">
+            <Field label="Name" htmlFor="agent-name" error={fieldErrors.name}>
+              <Input
+                id="agent-name"
+                value={form.name}
+                onChange={(event) => setForm({ ...form, name: event.target.value })}
+                placeholder="e.g. Research Assistant"
+                autoFocus
+              />
+            </Field>
+            <Field label="Description" htmlFor="agent-description" error={fieldErrors.description}>
+              <Input
+                id="agent-description"
+                value={form.description}
+                onChange={(event) => setForm({ ...form, description: event.target.value })}
+                placeholder="What is this agent for?"
+              />
+            </Field>
+          </div>
+
+          <Field label="System instructions" htmlFor="agent-prompt" error={fieldErrors.systemPrompt}>
+            <Textarea
+              id="agent-prompt"
+              value={form.systemPrompt}
+              onChange={(event) => setForm({ ...form, systemPrompt: event.target.value })}
+              className="min-h-[110px] font-mono text-xs"
+            />
+          </Field>
+
+          <div className="grid gap-4 sm:grid-cols-3">
+            <Field label="Provider" htmlFor="agent-provider" error={fieldErrors.provider}>
+              <Select
+                id="agent-provider"
+                value={form.provider}
+                onChange={(event) => {
+                  const provider = event.target.value === 'anthropic' ? 'anthropic' : 'mock';
+                  setForm({
+                    ...form,
+                    provider,
+                    model: provider === 'mock' && form.model === 'mock-orchestrator' ? 'mock-orchestrator' : form.model,
+                  });
+                }}
+              >
+                <option value="mock">mock (local, no credentials)</option>
+                <option value="anthropic">anthropic (real provider)</option>
+              </Select>
+            </Field>
+            <Field
+              label="Model"
+              htmlFor="agent-model"
+              error={fieldErrors.model}
+              hint={form.provider === 'mock' ? 'Use mock-orchestrator for the mock provider.' : 'Set the model name for the Anthropic-compatible API.'}
+            >
+              <Input
+                id="agent-model"
+                value={form.model}
+                onChange={(event) => setForm({ ...form, model: event.target.value })}
+                placeholder="mock-orchestrator"
+              />
+            </Field>
+            <Field label="Temperature (optional)" htmlFor="agent-temperature" error={fieldErrors.temperature}>
+              <Input
+                id="agent-temperature"
+                type="number"
+                min={0}
+                max={2}
+                step={0.1}
+                value={form.temperature}
+                onChange={(event) => setForm({ ...form, temperature: event.target.value })}
+                placeholder="0.2"
+              />
+            </Field>
+          </div>
+
+          <div>
+            <p className="text-sm font-medium text-slate-700">Available tools</p>
+            <p className="mt-0.5 text-xs text-slate-500">
+              The agent can only request the tools selected here. Approval requirements are configured in the tool registry.
+            </p>
+            <div className="mt-2 grid gap-2 sm:grid-cols-2">
+              {tools.map((tool) => (
+                <label
+                  key={tool.name}
+                  className="flex cursor-pointer items-start gap-2.5 rounded-lg border border-slate-200 p-3 hover:bg-slate-50"
+                >
+                  <input
+                    type="checkbox"
+                    checked={form.tools.includes(tool.name)}
+                    onChange={() => toggleTool(tool.name)}
+                    className="mt-0.5 h-4 w-4 rounded border-slate-300 text-ocean-600 focus:ring-ocean-500"
+                  />
+                  <span className="min-w-0">
+                    <span className="block font-mono text-xs font-medium text-slate-800">{tool.name}</span>
+                    <span className="mt-0.5 block text-xs text-slate-500">{tool.description}</span>
+                    {!tool.configured && (
+                      <span className="mt-1 block text-xs font-medium text-amber-700">
+                        Provider not configured: {tool.missingConfig.join(', ') || 'missing credentials'}
+                      </span>
+                    )}
+                  </span>
+                </label>
+              ))}
+            </div>
+          </div>
+
+          <label className="flex items-center gap-2.5 text-sm text-slate-700">
+            <input
+              type="checkbox"
+              checked={form.enabled}
+              onChange={(event) => setForm({ ...form, enabled: event.target.checked })}
+              className="h-4 w-4 rounded border-slate-300 text-ocean-600 focus:ring-ocean-500"
+            />
+            Agent is enabled and can be selected for new tasks
+          </label>
+
+          {formError && (
+            <p role="alert" className="rounded-lg border border-rose-200 bg-rose-50 px-3 py-2 text-sm text-rose-700">
+              {formError}
+            </p>
+          )}
+        </form>
+      </Modal>
+
+      <ConfirmDialog
+        open={deleting !== null}
+        title="Delete agent"
+        confirmLabel="Delete agent"
+        loading={deleteLoading}
+        onCancel={() => setDeleting(null)}
+        onConfirm={() => void onDelete()}
+        description={
+          <div className="space-y-2">
+            <p>
+              Delete the agent profile <span className="font-semibold text-slate-800">{deleting?.name}</span>? Agents used by
+              existing tasks cannot be deleted; disable them instead.
+            </p>
+            {deleteError && <p className="text-sm font-medium text-rose-600">{deleteError}</p>}
+          </div>
+        }
+      />
+    </div>
+  );
+}

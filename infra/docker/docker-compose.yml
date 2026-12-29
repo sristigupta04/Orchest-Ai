@@ -1,0 +1,58 @@
+name: orchestai
+
+services:
+  postgres:
+    image: postgres:17-alpine
+    container_name: orchestai-postgres
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-orchestai}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-orchestai_dev_password}
+      POSTGRES_DB: ${POSTGRES_DB:-orchestai}
+      POSTGRES_TEST_DB: ${POSTGRES_TEST_DB:-orchestai_test}
+    ports:
+      # Local only: bound to loopback so it is not exposed on the network
+      - '127.0.0.1:${POSTGRES_PORT:-5432}:5432'
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+      - ./postgres-init:/docker-entrypoint-initdb.d:ro
+    healthcheck:
+      test: ['CMD-SHELL', 'pg_isready -U "$${POSTGRES_USER}" -d "$${POSTGRES_DB}"']
+      interval: 10s
+      timeout: 5s
+      retries: 10
+      start_period: 10s
+    networks:
+      - orchestai
+
+  rabbitmq:
+    image: rabbitmq:4-management-alpine
+    container_name: orchestai-rabbitmq
+    restart: unless-stopped
+    environment:
+      RABBITMQ_DEFAULT_USER: ${RABBITMQ_DEFAULT_USER:-orchestai}
+      RABBITMQ_DEFAULT_PASS: ${RABBITMQ_DEFAULT_PASS:-orchestai_dev_password}
+    ports:
+      - '127.0.0.1:${RABBITMQ_PORT:-5672}:5672'
+      - '127.0.0.1:${RABBITMQ_MANAGEMENT_PORT:-15672}:15672'
+    volumes:
+      - rabbitmq_data:/var/lib/rabbitmq
+    healthcheck:
+      test: ['CMD', 'rabbitmq-diagnostics', '-q', 'ping']
+      interval: 10s
+      timeout: 10s
+      retries: 10
+      start_period: 20s
+    networks:
+      - orchestai
+
+volumes:
+  postgres_data:
+    name: orchestai_postgres_data
+  rabbitmq_data:
+    name: orchestai_rabbitmq_data
+
+networks:
+  orchestai:
+    name: orchestai_network
+    driver: bridge

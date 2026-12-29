@@ -1,0 +1,53 @@
+{
+  "name": "orchestai",
+  "version": "0.1.0",
+  "private": true,
+  "description": "OrchestAI - AI agent orchestration platform with human approval for sensitive tool actions",
+  "workspaces": [
+    "apps/*",
+    "packages/*"
+  ],
+  "engines": {
+    "node": ">=20"
+  },
+  "scripts": {
+    "build": "npm run build -w @orchestai/shared && npm run build -w @orchestai/api && npm run build -w @orchestai/worker && npm run build -w @orchestai/web",
+    "build:server": "npm run build -w @orchestai/shared && npm run build -w @orchestai/api && npm run build -w @orchestai/worker",
+    "clean": "node scripts/clean.mjs",
+    "typecheck": "npm run build -w @orchestai/shared && npm run typecheck --workspaces --if-present",
+    "lint": "eslint .",
+    "test": "npm run build -w @orchestai/shared && npm run test -w @orchestai/shared && npm run test -w @orchestai/api && npm run test -w @orchestai/worker",
+    "test:unit": "npm run build -w @orchestai/shared && npm run test:unit -w @orchestai/shared && npm run test:unit -w @orchestai/worker",
+    "test:integration": "npm run test:integration -w @orchestai/api && npm run test:integration -w @orchestai/worker",
+    "infra:up": "docker compose -f infra/docker/docker-compose.yml --env-file .env up -d",
+    "infra:down": "docker compose -f infra/docker/docker-compose.yml --env-file .env down",
+    "infra:ps": "docker compose -f infra/docker/docker-compose.yml --env-file .env ps",
+    "infra:logs": "docker compose -f infra/docker/docker-compose.yml --env-file .env logs --tail=100",
+    "db:generate": "npm run prisma:generate -w @orchestai/api",
+    "db:migrate": "npm run prisma:deploy -w @orchestai/api",
+    "db:migrate:dev": "npm run prisma:migrate:dev -w @orchestai/api",
+    "db:seed": "npm run prisma:seed -w @orchestai/api",
+    "db:studio": "npm run prisma:studio -w @orchestai/api",
+    "dev:api": "npm run dev -w @orchestai/api",
+    "dev:worker": "npm run dev -w @orchestai/worker",
+    "dev:web": "npm run dev -w @orchestai/web",
+    "start:api": "npm run start -w @orchestai/api",
+    "start:worker": "npm run start -w @orchestai/worker",
+    "start:web": "npm run start -w @orchestai/web",
+    "health": "node scripts/health-check.mjs",
+    "setup": "node scripts/setup.mjs",
+    "verify": "node scripts/verify.mjs"
+  },
+  "devDependencies": {
+    "@eslint/js": "^9.18.0",
+    "eslint": "^9.18.0",
+    "typescript": "^5.7.3",
+    "typescript-eslint": "^8.21.0"
+  },
+  "allowScripts": {
+    "prisma@6.19.3": true,
+    "@prisma/engines@6.19.3": true,
+    "@prisma/client@6.19.3": true,
+    "esbuild@0.28.2": true
+  }
+}
