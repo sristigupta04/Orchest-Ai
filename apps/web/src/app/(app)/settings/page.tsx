@@ -58,7 +58,7 @@ export default function SettingsPage() {
           <Card>
             <CardHeader title="Account" description="The signed-in user for this session." />
             {user && (
-              <dl className="grid gap-4 p-5 sm:grid-cols-2 lg:grid-cols-4">
+              <dl className="grid grid-cols-1 gap-4 p-5 sm:grid-cols-2 lg:grid-cols-4">
                 <div>
                   <dt className="text-xs uppercase tracking-wide text-slate-500">Name</dt>
                   <dd className="mt-1 text-sm font-medium text-slate-800">{user.name}</dd>
@@ -100,7 +100,7 @@ export default function SettingsPage() {
                     change the suggested runtime default. Each agent profile selects its own provider and model.
                   </span>
                 </div>
-                <div className="grid gap-4 lg:grid-cols-2">
+                <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
                   {providers.providers.map((provider) => (
                     <div key={provider.name} className="rounded-xl border border-slate-200 p-4">
                       <div className="flex flex-wrap items-center justify-between gap-2">

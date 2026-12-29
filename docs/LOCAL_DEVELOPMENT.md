@@ -27,7 +27,7 @@ Use `npm run setup -- --skip-infra` when PostgreSQL and RabbitMQ are already run
 | --- | --- | --- |
 | `NODE_ENV` | `development` | |
 | `API_HOST` / `API_PORT` | `127.0.0.1` / `4000` | API binds to localhost only |
-| `WEB_ORIGIN` | `http://localhost:3000` | CORS allow-list (comma separated) |
+| `WEB_ORIGIN` | `http://localhost:3000,http://127.0.0.1:3000` | CORS allow-list (comma separated). Add both spellings so the web app works from either URL. |
 | `NEXT_PUBLIC_API_URL` | `http://127.0.0.1:4000` | API base for the web app; the web app also falls back to this default |
 | `POSTGRES_USER` / `POSTGRES_PASSWORD` / `POSTGRES_DB` | `orchestai` / `orchestai_dev_password` / `orchestai` | Local Docker credentials |
 | `POSTGRES_TEST_DB` | `orchestai_test` | Created by `infra/docker/postgres-init` on first start |

@@ -178,11 +178,11 @@ export default function NewTaskPage() {
           </div>
         </Card>
       ) : (
-        <div className="grid gap-6 xl:grid-cols-3">
+        <div className="grid grid-cols-1 gap-6 xl:grid-cols-3">
           <Card className="xl:col-span-2">
             <CardHeader title="Task details" description="Describe what the agent should do." />
             <form onSubmit={onSubmit} className="space-y-4 p-5" noValidate>
-              <div className="grid gap-4 sm:grid-cols-2">
+              <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
                 <Field label="Project" htmlFor="task-project" error={fieldErrors.projectId}>
                   <Select id="task-project" value={projectId} onChange={(event) => setProjectId(event.target.value)}>
                     {(projects ?? []).map((project) => (

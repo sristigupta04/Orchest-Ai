@@ -173,10 +173,10 @@ export default function RunDetailPage() {
         </div>
       )}
 
-      <div className="grid gap-6 xl:grid-cols-3">
+      <div className="grid grid-cols-1 gap-6 xl:grid-cols-3">
         <Card className="xl:col-span-2">
           <CardHeader title="Execution summary" />
-          <dl className="grid gap-x-6 gap-y-4 p-5 sm:grid-cols-2 lg:grid-cols-3">
+          <dl className="grid grid-cols-1 gap-x-6 gap-y-4 p-5 sm:grid-cols-2 lg:grid-cols-3">
             <div>
               <dt className="text-xs uppercase tracking-wide text-slate-500">Project</dt>
               <dd className="mt-1 text-sm text-slate-800">
@@ -357,7 +357,7 @@ export default function RunDetailPage() {
         )}
       </Card>
 
-      <div className="mt-6 grid gap-6 xl:grid-cols-2">
+      <div className="mt-6 grid grid-cols-1 gap-6 xl:grid-cols-2">
         <Card>
           <CardHeader title="Tool invocations" description="Records of requested and executed tools." />
           {run.toolExecutions.length === 0 ? (
@@ -371,7 +371,7 @@ export default function RunDetailPage() {
                     <StatusBadge status={execution.status} />
                   </div>
                   <p className="mt-1 font-mono text-[11px] text-slate-400">{execution.id}</p>
-                  <div className="mt-3 grid gap-3 sm:grid-cols-2">
+                  <div className="mt-3 grid grid-cols-1 gap-3 sm:grid-cols-2">
                     <div>
                       <p className="text-xs uppercase tracking-wide text-slate-500">Input</p>
                       <JsonBlock value={execution.input} className="mt-1 max-h-44" />

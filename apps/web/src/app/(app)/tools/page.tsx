@@ -113,7 +113,7 @@ export default function ToolsPage() {
                   </div>
                 }
               />
-              <div className="grid gap-4 p-5 lg:grid-cols-3">
+              <div className="grid grid-cols-1 gap-4 p-5 lg:grid-cols-3">
                 <div className="space-y-3 text-sm">
                   <div>
                     <p className="text-xs uppercase tracking-wide text-slate-500">Permissions</p>

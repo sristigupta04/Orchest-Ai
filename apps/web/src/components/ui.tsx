@@ -143,7 +143,7 @@ export function StatCard({
     slate: 'bg-slate-100 text-slate-700',
   };
   const inner = (
-    <Card className={cx('p-5 transition-shadow', href && 'hover:shadow-md')}>
+    <Card className={cx('h-full p-5 transition-shadow', href && 'hover:shadow-md')}>
       <div className="flex items-center justify-between gap-3">
         <p className="text-xs font-medium uppercase tracking-wide text-slate-500">{label}</p>
         <span className={cx('h-2 w-2 rounded-full', accents[accent].split(' ')[0])} aria-hidden="true" />
@@ -154,7 +154,7 @@ export function StatCard({
   );
   if (href) {
     return (
-      <a href={href} className="block focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ocean-500 rounded-xl">
+      <a href={href} className="block h-full rounded-xl focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ocean-500">
         {inner}
       </a>
     );

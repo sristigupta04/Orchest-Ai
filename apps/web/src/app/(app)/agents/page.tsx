@@ -215,7 +215,7 @@ export default function AgentsPage() {
           />
         </Card>
       ) : (
-        <div className="grid gap-4 lg:grid-cols-2">
+        <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
           {agents.map((agent) => (
             <Card key={agent.id} className="flex flex-col p-5">
               <div className="flex items-start justify-between gap-3">
@@ -281,7 +281,7 @@ export default function AgentsPage() {
                   <Button
                     variant="ghost"
                     size="sm"
-                    className="text-rose-600 hover:bg-rose-50 hover:text-rose-700"
+                    className="!text-rose-600 hover:!bg-rose-50 hover:!text-rose-700"
                     onClick={() => {
                       setDeleteError(null);
                       setDeleting(agent);
@@ -314,7 +314,7 @@ export default function AgentsPage() {
         }
       >
         <form id="agent-form" onSubmit={onSubmit} className="space-y-4" noValidate>
-          <div className="grid gap-4 sm:grid-cols-2">
+          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
             <Field label="Name" htmlFor="agent-name" error={fieldErrors.name}>
               <Input
                 id="agent-name"
@@ -343,7 +343,7 @@ export default function AgentsPage() {
             />
           </Field>
 
-          <div className="grid gap-4 sm:grid-cols-3">
+          <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
             <Field label="Provider" htmlFor="agent-provider" error={fieldErrors.provider}>
               <Select
                 id="agent-provider"
@@ -393,7 +393,7 @@ export default function AgentsPage() {
             <p className="mt-0.5 text-xs text-slate-500">
               The agent can only request the tools selected here. Approval requirements are configured in the tool registry.
             </p>
-            <div className="mt-2 grid gap-2 sm:grid-cols-2">
+            <div className="mt-2 grid grid-cols-1 gap-2 sm:grid-cols-2">
               {tools.map((tool) => (
                 <label
                   key={tool.name}

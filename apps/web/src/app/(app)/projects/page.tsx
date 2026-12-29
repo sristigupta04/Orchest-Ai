@@ -146,7 +146,7 @@ export default function ProjectsPage() {
           />
         </Card>
       ) : (
-        <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">
+        <div className="grid grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-3">
           {projects.map((project) => (
             <Card key={project.id} className="flex flex-col p-5">
               <div className="flex items-start justify-between gap-3">
@@ -181,7 +181,7 @@ export default function ProjectsPage() {
                   <Button
                     variant="ghost"
                     size="sm"
-                    className="text-rose-600 hover:bg-rose-50 hover:text-rose-700"
+                    className="!text-rose-600 hover:!bg-rose-50 hover:!text-rose-700"
                     onClick={() => {
                       setDeleteError(null);
                       setDeleting(project);

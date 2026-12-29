@@ -171,7 +171,7 @@ export default function ProjectDetailPage() {
         </div>
       )}
 
-      <div className="grid gap-6 xl:grid-cols-3">
+      <div className="grid grid-cols-1 gap-6 xl:grid-cols-3">
         <Card className="xl:col-span-1">
           <CardHeader title="Project configuration" description="Defaults used when tasks are created in this project." />
           <form onSubmit={saveConfig} className="space-y-4 p-5" noValidate>
@@ -287,7 +287,7 @@ export default function ProjectDetailPage() {
                           {task.latestRun ? (
                             <Link
                               href={`/runs/${task.latestRun.id}`}
-                              className="text-xs font-medium text-ocean-700 hover:text-ocean-800"
+                              className="whitespace-nowrap text-xs font-medium text-ocean-700 hover:text-ocean-800"
                             >
                               View run →
                             </Link>

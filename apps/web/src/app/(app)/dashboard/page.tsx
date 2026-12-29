@@ -114,7 +114,7 @@ export default function DashboardPage() {
                   </Link>
                 }
               />
-              <div className="grid gap-3 p-5 sm:grid-cols-2 xl:grid-cols-4">
+              <div className="grid grid-cols-1 gap-3 p-5 sm:grid-cols-2 xl:grid-cols-4">
                 {services.map((service) => (
                   <div key={service.name} className="rounded-lg border border-slate-200 p-3.5">
                     <div className="flex items-center justify-between gap-2">
@@ -128,7 +128,7 @@ export default function DashboardPage() {
             </Card>
           )}
 
-          <div className="mt-6 grid gap-6 xl:grid-cols-3">
+          <div className="mt-6 grid grid-cols-1 gap-6 xl:grid-cols-3">
             <Card className="xl:col-span-2">
               <CardHeader
                 title="Recent agent runs"

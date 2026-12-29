@@ -77,7 +77,7 @@ export default function SystemPage() {
             {checkedAt && <span className="text-xs">Last checked {formatDate(checkedAt)}</span>}
           </div>
 
-          <div className="grid gap-4 lg:grid-cols-2">
+          <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
             {(services ?? []).map((service) => (
               <Card key={service.name} className="p-5">
                 <div className="flex items-start justify-between gap-3">
@@ -107,7 +107,7 @@ export default function SystemPage() {
 
           <Card className="mt-6">
             <CardHeader title="Endpoints" description="Local development endpoints for this stack." />
-            <dl className="grid gap-4 p-5 text-sm sm:grid-cols-2 lg:grid-cols-4">
+            <dl className="grid grid-cols-1 gap-4 p-5 text-sm sm:grid-cols-2 lg:grid-cols-4">
               <div>
                 <dt className="text-xs uppercase tracking-wide text-slate-500">Web app</dt>
                 <dd className="mt-1 font-mono text-xs text-slate-700">http://127.0.0.1:3000</dd>
