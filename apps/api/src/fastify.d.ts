@@ -12,6 +12,10 @@ declare module 'fastify' {
     tokens: TokenService;
     config: ApiConfig;
     appLog: Logger;
+    /** Outbound fetch used for GitHub and AI connection tests. Defaults to SSRF-safe fetch. */
+    outboundFetch: typeof fetch;
+    /** Fetch for AI connection tests; loopback is allowed only with ALLOW_LOCAL_AI_ENDPOINTS=true. */
+    aiFetch: typeof fetch;
     authenticate: (request: FastifyRequestType, reply: FastifyReply) => Promise<void>;
   }
 

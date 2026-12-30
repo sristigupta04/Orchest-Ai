@@ -3,6 +3,7 @@ import {
   AnthropicProvider,
   MOCK_MODEL,
   MockProvider,
+  OpenAIProvider,
   ProviderError,
   activeRuntimeProvider,
   createProvider,
@@ -99,7 +100,7 @@ describe('anthropic provider', () => {
   it('reports not configured when API key is missing', async () => {
     const provider = new AnthropicProvider({ baseUrl: 'https://example.invalid' });
     expect(provider.isConfigured()).toBe(false);
-    expect(provider.configSummary().missing).toEqual(['ANTHROPIC_API_KEY']);
+    expect(provider.configSummary().missing).toEqual(['API key connection']);
     await expect(
       provider.complete({ system: 's', model: 'm', messages: [{ role: 'user', content: 'hi' }] }),
     ).rejects.toMatchObject({ code: 'PROVIDER_NOT_CONFIGURED', retryable: false });
@@ -198,12 +199,87 @@ describe('anthropic provider', () => {
   });
 });
 
+describe('openai-compatible provider', () => {
+  it('sends a chat completion request with a per-user key and maps tool calls', async () => {
+    const calls: Array<{ url: string; init: RequestInit }> = [];
+    const fetchImpl = vi.fn(async (url: string | URL | Request, init?: RequestInit) => {
+      calls.push({ url: String(url), init: init ?? {} });
+      return new Response(
+        JSON.stringify({
+          model: 'gpt-test',
+          choices: [
+            {
+              finish_reason: 'tool_calls',
+              message: {
+                content: null,
+                tool_calls: [
+                  {
+                    id: 'call_1',
+                    type: 'function',
+                    function: { name: 'github_read_file', arguments: '{"path":"README.md"}' },
+                  },
+                ],
+              },
+            },
+          ],
+          usage: { prompt_tokens: 20, completion_tokens: 5 },
+        }),
+        { status: 200, headers: { 'content-type': 'application/json' } },
+      );
+    }) as unknown as typeof fetch;
+    const provider = new OpenAIProvider({
+      apiKey: 'sk-user-key',
+      baseUrl: 'https://llm.example.test/v1/',
+      fetchImpl,
+    });
+    const response = await provider.complete({
+      system: 'sys',
+      model: 'gpt-test',
+      maxTokens: 128,
+      messages: [
+        { role: 'user', content: 'read the readme' },
+        { role: 'assistant', content: '', toolCalls: [{ id: 'c0', name: 'github_list_files', input: { path: 'src' } }] },
+        { role: 'tool', toolCallId: 'c0', name: 'github_list_files', content: '{"entries":[]}' },
+      ],
+      tools: [{ name: 'github_read_file', description: 'Read', inputSchema: { type: 'object' } }],
+    });
+    expect(calls[0].url).toBe('https://llm.example.test/v1/chat/completions');
+    const headers = calls[0].init.headers as Record<string, string>;
+    expect(headers.authorization).toBe('Bearer sk-user-key');
+    const body = JSON.parse(String(calls[0].init.body));
+    expect(body.model).toBe('gpt-test');
+    expect(body.messages[0]).toEqual({ role: 'system', content: 'sys' });
+    expect(body.messages[1]).toEqual({ role: 'user', content: 'read the readme' });
+    expect(body.messages[2].tool_calls[0].function.name).toBe('github_list_files');
+    expect(body.messages[3]).toEqual({ role: 'tool', tool_call_id: 'c0', content: '{"entries":[]}' });
+    expect(body.tools[0].type).toBe('function');
+    expect(response.stopReason).toBe('tool_use');
+    expect(response.toolCalls).toEqual([{ id: 'call_1', name: 'github_read_file', input: { path: 'README.md' } }]);
+    expect(response.usage).toEqual({ inputTokens: 20, outputTokens: 5 });
+    expect(response.provider).toBe('openai');
+  });
+
+  it('reports not configured when the key is missing', async () => {
+    const provider = new OpenAIProvider({ baseUrl: 'https://llm.example.test/v1' });
+    expect(provider.isConfigured()).toBe(false);
+    await expect(
+      provider.complete({ system: 's', model: 'm', messages: [{ role: 'user', content: 'hi' }] }),
+    ).rejects.toMatchObject({ code: 'PROVIDER_NOT_CONFIGURED' });
+  });
+});
+
 describe('provider factory', () => {
-  it('defaults to the mock provider at runtime', () => {
+  it('defaults to the mock provider at runtime and needs an explicit key for real providers', () => {
     expect(activeRuntimeProvider({})).toBe('mock');
     expect(activeRuntimeProvider({ LLM_PROVIDER: 'anthropic' })).toBe('anthropic');
-    expect(createProvider('anthropic', { env: {} })).toBeInstanceOf(AnthropicProvider);
+    expect(activeRuntimeProvider({ LLM_PROVIDER: 'openai' })).toBe('openai');
+    const anthropic = createProvider('anthropic', { env: {} });
+    expect(anthropic).toBeInstanceOf(AnthropicProvider);
+    expect(anthropic.isConfigured()).toBe(false);
     expect(createProvider('mock', { env: {} })).toBeInstanceOf(MockProvider);
+    // An env key alone never configures a run provider.
+    expect(createProvider('anthropic', { env: { ANTHROPIC_API_KEY: 'sk-env-key' } }).isConfigured()).toBe(false);
+    expect(createProvider('anthropic', { env: {}, apiKey: 'sk-user-key' }).isConfigured()).toBe(true);
   });
 
   it('reports provider status without leaking secrets', () => {
@@ -212,7 +288,8 @@ describe('provider factory', () => {
     expect(anthropic?.configured).toBe(true);
     expect(JSON.stringify(statuses)).not.toContain('sk-secret-value');
     expect(getProviderStatuses({}).find((status) => status.name === 'anthropic')?.missing).toEqual([
-      'ANTHROPIC_API_KEY',
+      'API key connection',
     ]);
+    expect(statuses.map((status) => status.name)).toEqual(['mock', 'anthropic', 'openai']);
   });
 });

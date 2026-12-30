@@ -1,5 +1,6 @@
 import type { LlmToolSpec } from '../providers/types.js';
 import type { OrchestTool, ToolEnv } from './types.js';
+import { githubListFilesTool, githubReadFileTool } from './github.js';
 import { webSearchTool } from './web-search.js';
 
 export * from './types.js';
@@ -11,6 +12,12 @@ export {
   DEFAULT_TAVILY_TIMEOUT_MS,
 } from './web-search.js';
 export type { WebSearchInput, WebSearchOutput, TavilyResult } from './web-search.js';
+export {
+  githubListFilesTool,
+  githubReadFileTool,
+  GITHUB_LIST_FILES_TOOL_NAME,
+  GITHUB_READ_FILE_TOOL_NAME,
+} from './github.js';
 
 /** Code registry of executable tools. Metadata overrides live in the database. */
 export class ToolRegistry {
@@ -61,4 +68,4 @@ export class ToolRegistry {
   }
 }
 
-export const defaultToolRegistry = new ToolRegistry([webSearchTool]);
+export const defaultToolRegistry = new ToolRegistry([webSearchTool, githubListFilesTool, githubReadFileTool]);

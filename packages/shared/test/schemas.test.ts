@@ -53,6 +53,14 @@ describe('validation schemas', () => {
         provider: 'openai',
         model: 'gpt-x',
       }).success,
+    ).toBe(true);
+    expect(
+      createAgentSchema.safeParse({
+        name: 'Researcher',
+        systemPrompt: 'Be helpful.',
+        provider: 'bogus',
+        model: 'gpt-x',
+      }).success,
     ).toBe(false);
     expect(
       createAgentSchema.safeParse({

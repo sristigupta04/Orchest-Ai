@@ -14,6 +14,10 @@
     "./env-file": {
       "types": "./dist/env-file.d.ts",
       "default": "./dist/env-file.js"
+    },
+    "./node": {
+      "types": "./dist/node.d.ts",
+      "default": "./dist/node.js"
     }
   },
   "files": [

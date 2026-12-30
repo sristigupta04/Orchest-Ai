@@ -55,7 +55,25 @@ export const updateProjectSchema = z
   })
   .refine((value) => Object.keys(value).length > 0, { message: 'Provide at least one field to update' });
 
-export const providerNameSchema = z.enum(['mock', 'anthropic']);
+export const providerNameSchema = z.enum(['mock', 'anthropic', 'openai']);
+
+export const aiConnectionProviderSchema = z.enum(['anthropic', 'openai']);
+
+export const createAiConnectionSchema = z.object({
+  provider: aiConnectionProviderSchema,
+  label: z.string().trim().max(80).optional().default(''),
+  baseUrl: z
+    .string()
+    .trim()
+    .url('Enter a valid URL')
+    .max(500)
+    .optional()
+    .or(z.literal('')),
+  apiKey: z.string().trim().min(8, 'API key is too short').max(500),
+  defaultModel: z.string().trim().max(120).optional().default(''),
+});
+
+export type CreateAiConnectionInput = z.infer<typeof createAiConnectionSchema>;
 
 export const createAgentSchema = z.object({
   name: z.string().trim().min(2, 'Name must be at least 2 characters').max(80),

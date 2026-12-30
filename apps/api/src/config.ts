@@ -1,6 +1,18 @@
 import { intEnv, requiredEnv } from '@orchestai/shared';
 import { loadRootEnv } from '@orchestai/shared/env-file';
 
+export interface GitHubConfig {
+  appId: string;
+  appSlug: string;
+  clientId: string;
+  clientSecret: string;
+  privateKeyBase64: string;
+  callbackUrl: string;
+  setupUrl: string;
+  apiUrl: string;
+  oauthBaseUrl: string;
+}
+
 export interface ApiConfig {
   nodeEnv: string;
   host: string;
@@ -10,6 +22,29 @@ export interface ApiConfig {
   authSecret: string;
   tokenTtlSeconds: number;
   rabbitmqUrl: string;
+  /** 32-byte base64 key for AES-256-GCM encryption of connection secrets. */
+  encryptionKey: string | null;
+  allowLocalAiEndpoints: boolean;
+  github: GitHubConfig | null;
+}
+
+export function loadGitHubConfig(env: Record<string, string | undefined>): GitHubConfig | null {
+  const appId = env.GITHUB_APP_ID?.trim();
+  const clientId = env.GITHUB_APP_CLIENT_ID?.trim();
+  const clientSecret = env.GITHUB_APP_CLIENT_SECRET?.trim();
+  const privateKeyBase64 = env.GITHUB_APP_PRIVATE_KEY_BASE64?.trim();
+  if (!appId || !clientId || !clientSecret || !privateKeyBase64) return null;
+  return {
+    appId,
+    appSlug: env.GITHUB_APP_SLUG?.trim() || '',
+    clientId,
+    clientSecret,
+    privateKeyBase64,
+    callbackUrl: env.GITHUB_CALLBACK_URL?.trim() || 'http://127.0.0.1:4000/github/callback',
+    setupUrl: env.GITHUB_SETUP_URL?.trim() || 'http://127.0.0.1:3000/github/setup',
+    apiUrl: env.GITHUB_API_URL?.trim() || 'https://api.github.com',
+    oauthBaseUrl: env.GITHUB_OAUTH_BASE_URL?.trim() || 'https://github.com',
+  };
 }
 
 export function loadConfig(env: Record<string, string | undefined> = process.env): ApiConfig {
@@ -25,6 +60,9 @@ export function loadConfig(env: Record<string, string | undefined> = process.env
     authSecret: requiredEnv('AUTH_SECRET', env),
     tokenTtlSeconds: intEnv('AUTH_TOKEN_TTL_SECONDS', 86400, env),
     rabbitmqUrl: env.RABBITMQ_URL?.trim() || 'amqp://orchestai:orchestai_dev_password@127.0.0.1:5672',
+    encryptionKey: env.CONNECTION_ENCRYPTION_KEY?.trim() || null,
+    allowLocalAiEndpoints: env.ALLOW_LOCAL_AI_ENDPOINTS === 'true',
+    github: loadGitHubConfig(env),
   };
 }
 

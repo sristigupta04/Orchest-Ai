@@ -12,6 +12,7 @@ function isSecretEnvEntry(key: string, value: string): boolean {
 export function redactSecrets(
   input: string,
   env: Record<string, string | undefined> = process.env,
+  extraSecrets: string[] = [],
 ): string {
   let output = input;
   for (const [key, value] of Object.entries(env)) {
@@ -23,6 +24,13 @@ export function redactSecrets(
   output = output.replace(/(Bearer\s+)[A-Za-z0-9._~+/=-]{8,}/gi, '$1[REDACTED]');
   output = output.replace(/((?:x-api-key|api[_-]?key)["'\s:=]+)[A-Za-z0-9._~+/=-]{8,}/gi, '$1[REDACTED]');
   output = output.replace(/(tvly-[A-Za-z0-9_-]+)/g, '[REDACTED]');
+  output = output.replace(/\b(sk-(?:ant-|proj-)?[A-Za-z0-9_-]{8,})\b/g, '[REDACTED]');
+  output = output.replace(/\b(gh[pousr]_[A-Za-z0-9]{8,}|github_pat_[A-Za-z0-9_]{8,})\b/g, '[REDACTED]');
+  for (const secret of extraSecrets) {
+    if (secret && secret.length >= 6 && output.includes(secret)) {
+      output = output.split(secret).join('[REDACTED]');
+    }
+  }
   return output;
 }
 

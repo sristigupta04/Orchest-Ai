@@ -61,11 +61,17 @@ export function prepareTestDatabase(): void {
   }
 }
 
+export const TEST_ENCRYPTION_KEY = Buffer.alloc(32, 7).toString('base64');
+
 export function createTestPrisma(): PrismaClient {
   return new PrismaClient({ datasourceUrl: getTestDatabaseUrl() });
 }
 
 const TEST_TABLES = [
+  'GitHubOAuthState',
+  'GitHubRepoSelection',
+  'GitHubConnection',
+  'AiProviderConnection',
   'ApprovalRequest',
   'ExecutionLog',
   'ToolExecution',

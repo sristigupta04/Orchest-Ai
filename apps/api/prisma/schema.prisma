@@ -53,6 +53,10 @@ model User {
   updatedAt    DateTime        @updatedAt
   projects     Project[]
   approvals    ApprovalRequest[] @relation("ApprovalDecidedBy")
+  aiConnections      AiProviderConnection[]
+  githubConnection   GitHubConnection?
+  repoSelections     GitHubRepoSelection[]
+  githubOAuthStates  GitHubOAuthState[]
 }
 
 model Project {
@@ -122,6 +126,10 @@ model AgentRun {
   attempt         Int             @default(0)
   maxAttempts     Int             @default(3)
   cancelRequested Boolean         @default(false)
+  maxSteps        Int             @default(20)
+  maxTokens       Int             @default(200000)
+  tokensUsed      Int             @default(0)
+  finishReason    String?
   queuedAt        DateTime        @default(now())
   startedAt       DateTime?
   finishedAt      DateTime?
@@ -219,6 +227,69 @@ model ProviderSetting {
   notes     String   @default("")
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
+}
+
+model AiProviderConnection {
+  id               String   @id @default(cuid())
+  userId           String
+  user             User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  provider         String
+  label            String   @default("")
+  baseUrl          String?
+  apiKeyCiphertext String
+  apiKeyLast4      String
+  defaultModel     String?
+  status           String   @default("untested")
+  createdAt        DateTime @default(now())
+  updatedAt        DateTime @updatedAt
+
+  @@unique([userId, provider])
+  @@index([userId])
+}
+
+model GitHubConnection {
+  id                       String    @id @default(cuid())
+  userId                   String    @unique
+  user                     User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  installationId           String
+  installationAccountLogin String
+  accessTokenCiphertext    String?
+  refreshTokenCiphertext   String?
+  accessTokenExpiresAt     DateTime?
+  refreshTokenExpiresAt    DateTime?
+  needsReconnect           Boolean   @default(false)
+  tokenVersion             Int       @default(0)
+  connectedAt              DateTime  @default(now())
+  updatedAt                DateTime  @updatedAt
+  repoSelection            GitHubRepoSelection?
+}
+
+model GitHubRepoSelection {
+  id             String   @id @default(cuid())
+  userId         String   @unique
+  user           User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  installationId String
+  repoId         String
+  repoFullName   String
+  defaultBranch  String   @default("main")
+  selectedAt     DateTime @default(now())
+  updatedAt      DateTime @updatedAt
+}
+
+model GitHubOAuthState {
+  id                       String    @id @default(cuid())
+  stateHash                String    @unique
+  userId                   String
+  user                     User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  codeVerifierCiphertext   String
+  redirectUri              String
+  installationId           String?
+  expiresAt                DateTime
+  usedAt                   DateTime?
+  createdAt                DateTime  @default(now())
+
+  @@index([userId])
+  @@index([expiresAt])
 }
 
 model WorkerHeartbeat {

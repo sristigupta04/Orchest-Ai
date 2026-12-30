@@ -62,6 +62,10 @@ export function createTestPrisma(): PrismaClient {
 }
 
 const TEST_TABLES = [
+  'GitHubOAuthState',
+  'GitHubRepoSelection',
+  'GitHubConnection',
+  'AiProviderConnection',
   'ApprovalRequest',
   'ExecutionLog',
   'ToolExecution',

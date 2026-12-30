@@ -76,6 +76,9 @@ describe('OrchestAI API integration', () => {
       authSecret: TEST_AUTH_SECRET,
       tokenTtlSeconds: 3600,
       rabbitmqUrl: 'amqp://unused',
+      encryptionKey: Buffer.alloc(32, 5).toString('base64'),
+      allowLocalAiEndpoints: false,
+      github: null,
     };
     app = await buildApp({
       config,
@@ -562,7 +565,7 @@ describe('OrchestAI API integration', () => {
       expect(response.statusCode).toBe(200);
       const body = response.json();
       expect(body.activeRuntimeProvider).toBe('mock');
-      expect(body.providers.map((provider: { name: string }) => provider.name)).toEqual(['mock', 'anthropic']);
+      expect(body.providers.map((provider: { name: string }) => provider.name)).toEqual(['mock', 'anthropic', 'openai']);
       expect(body.providers.find((provider: { name: string }) => provider.name === 'anthropic').configured).toBe(
         false,
       );

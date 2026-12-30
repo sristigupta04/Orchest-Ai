@@ -19,12 +19,17 @@ import { approvalRoutes } from './routes/approvals.js';
 import { toolRoutes } from './routes/tools.js';
 import { providerRoutes } from './routes/providers.js';
 import { systemRoutes } from './routes/system.js';
+import { aiConnectionRoutes } from './routes/ai-connections.js';
+import { githubRoutes } from './routes/github.js';
+import { createSafeFetch } from '@orchestai/shared/node';
 
 export interface BuildAppOptions {
   config: ApiConfig;
   prisma: PrismaClient;
   publisher: JobPublisher;
   logger?: Logger;
+  /** Outbound fetch override (tests only). Defaults to the SSRF-safe fetch. */
+  fetchImpl?: typeof fetch;
 }
 
 function errorBody(code: string, message: string, details?: unknown) {
@@ -53,6 +58,15 @@ export async function buildApp(options: BuildAppOptions): Promise<FastifyInstanc
   app.decorate('publisher', options.publisher);
   app.decorate('config', options.config);
   app.decorate('appLog', logger);
+  app.decorate(
+    'outboundFetch',
+    options.fetchImpl ?? (createSafeFetch({ allowLocal: false }) as unknown as typeof fetch),
+  );
+  app.decorate(
+    'aiFetch',
+    options.fetchImpl ??
+      (createSafeFetch({ allowLocal: options.config.allowLocalAiEndpoints }) as unknown as typeof fetch),
+  );
   app.decorate('tokens', createTokenService(options.config.authSecret, options.config.tokenTtlSeconds));
   app.decorateRequest('user', null);
 
@@ -131,6 +145,8 @@ export async function buildApp(options: BuildAppOptions): Promise<FastifyInstanc
   await app.register(toolRoutes);
   await app.register(providerRoutes);
   await app.register(systemRoutes);
+  await app.register(aiConnectionRoutes);
+  await app.register(githubRoutes);
 
   return app;
 }

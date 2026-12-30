@@ -1,3 +1,4 @@
+import { createSafeFetch, SsrfError } from '../ssrf.js';
 import type {
   CompleteOptions,
   LlmMessage,
@@ -9,14 +10,18 @@ import type {
 } from './types.js';
 import { ProviderError } from './types.js';
 
+export const DEFAULT_ANTHROPIC_BASE_URL = 'https://api.anthropic.com';
+export const PROVIDER_OUTPUT_TOKEN_CAP = 4096;
+
 export interface AnthropicProviderOptions {
   apiKey?: string;
   /** Base URL of an Anthropic-compatible Messages API gateway. */
-  baseUrl: string;
+  baseUrl?: string;
   /** Optional default model from the environment. */
   defaultModel?: string;
   timeoutMs?: number;
   fetchImpl?: typeof fetch;
+  allowLocalEndpoints?: boolean;
 }
 
 interface AnthropicContentBlock {
@@ -73,9 +78,9 @@ function toAnthropicMessages(messages: LlmMessage[]): AnthropicMessage[] {
 }
 
 /**
- * Adapter for the Anthropic Messages API and compatible local gateways.
- * The base URL and model are configurable; the API key is read from the
- * environment and never logged or stored in the database.
+ * Adapter for the Anthropic Messages API and compatible gateways.
+ * The API key comes from the user's encrypted provider connection. All HTTP
+ * requests use the SSRF-safe fetch helper.
  */
 export class AnthropicProvider implements LlmProvider {
   readonly name = 'anthropic' as const;
@@ -83,14 +88,14 @@ export class AnthropicProvider implements LlmProvider {
   private readonly baseUrl: string;
   private readonly defaultModel?: string;
   private readonly timeoutMs: number;
-  private readonly fetchImpl?: typeof fetch;
+  private readonly fetchImpl: typeof fetch;
 
   constructor(options: AnthropicProviderOptions) {
     this.apiKey = options.apiKey?.trim() || undefined;
-    this.baseUrl = options.baseUrl.replace(/\/+$/, '');
+    this.baseUrl = (options.baseUrl?.trim() || DEFAULT_ANTHROPIC_BASE_URL).replace(/\/+$/, '');
     this.defaultModel = options.defaultModel?.trim() || undefined;
     this.timeoutMs = options.timeoutMs && options.timeoutMs > 0 ? options.timeoutMs : 30000;
-    this.fetchImpl = options.fetchImpl;
+    this.fetchImpl = options.fetchImpl ?? createSafeFetch({ allowLocal: options.allowLocalEndpoints === true });
   }
 
   isConfigured(): boolean {
@@ -98,26 +103,45 @@ export class AnthropicProvider implements LlmProvider {
   }
 
   configSummary(): ProviderConfigSummary {
-    const missing: string[] = [];
-    if (!this.apiKey) missing.push('ANTHROPIC_API_KEY');
     return {
       name: 'anthropic',
       label: 'Anthropic-compatible Messages API',
       configured: this.isConfigured(),
       baseUrl: this.baseUrl,
       defaultModel: this.defaultModel ?? null,
-      missing,
+      missing: this.apiKey ? [] : ['API key connection'],
       notes: this.isConfigured()
-        ? 'Real provider is configured. Model and base URL come from the agent profile and environment.'
-        : 'Set ANTHROPIC_API_KEY (and optionally ANTHROPIC_BASE_URL / ANTHROPIC_MODEL) to enable this provider.',
+        ? 'Uses the API key saved in your AI connection.'
+        : 'Add an AI provider connection in Settings with an API key.',
     };
+  }
+
+  private mapRequestError(error: unknown): ProviderError {
+    if (error instanceof ProviderError) return error;
+    if (error instanceof SsrfError) {
+      return new ProviderError('SSRF_BLOCKED', 'The provider base URL is blocked by the SSRF policy.', {
+        retryable: false,
+        cause: error,
+      });
+    }
+    if (error instanceof Error && (error.name === 'AbortError' || error.name === 'TimeoutError')) {
+      return new ProviderError('PROVIDER_TIMEOUT', `Provider request timed out after ${this.timeoutMs} ms`, {
+        retryable: true,
+        cause: error,
+      });
+    }
+    return new ProviderError(
+      'PROVIDER_NETWORK_ERROR',
+      `Provider request failed: ${error instanceof Error ? error.message : String(error)}`,
+      { retryable: true, cause: error },
+    );
   }
 
   async complete(request: LlmRequest, options?: CompleteOptions): Promise<LlmResponse> {
     if (!this.apiKey) {
       throw new ProviderError(
         'PROVIDER_NOT_CONFIGURED',
-        'The anthropic provider is not configured. Set ANTHROPIC_API_KEY in the environment.',
+        'The anthropic provider is not configured for this user. Add a connection in Settings.',
         { retryable: false },
       );
     }
@@ -130,7 +154,7 @@ export class AnthropicProvider implements LlmProvider {
 
     const body: Record<string, unknown> = {
       model,
-      max_tokens: request.maxTokens ?? 1024,
+      max_tokens: request.maxTokens ?? PROVIDER_OUTPUT_TOKEN_CAP,
       system: request.system,
       messages: toAnthropicMessages(request.messages),
     };
@@ -148,12 +172,11 @@ export class AnthropicProvider implements LlmProvider {
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), this.timeoutMs);
     const signal = options?.signal ? AbortSignal.any([controller.signal, options.signal]) : controller.signal;
-    const fetchImpl = this.fetchImpl ?? fetch;
 
     try {
       let response: Response;
       try {
-        response = await fetchImpl(`${this.baseUrl}/v1/messages`, {
+        response = await this.fetchImpl(`${this.baseUrl}/v1/messages`, {
           method: 'POST',
           headers: {
             'content-type': 'application/json',
@@ -164,17 +187,7 @@ export class AnthropicProvider implements LlmProvider {
           signal,
         });
       } catch (error) {
-        if (error instanceof Error && error.name === 'AbortError') {
-          throw new ProviderError('PROVIDER_TIMEOUT', `Provider request timed out after ${this.timeoutMs} ms`, {
-            retryable: true,
-            cause: error,
-          });
-        }
-        throw new ProviderError(
-          'PROVIDER_NETWORK_ERROR',
-          `Provider request failed: ${error instanceof Error ? error.message : String(error)}`,
-          { retryable: true, cause: error },
-        );
+        throw this.mapRequestError(error);
       }
 
       if (!response.ok) {
@@ -219,6 +232,40 @@ export class AnthropicProvider implements LlmProvider {
         provider: 'anthropic',
         model: json.model ?? model,
       };
+    } finally {
+      clearTimeout(timer);
+    }
+  }
+
+  async testConnection(): Promise<{ ok: true; models: string[] }> {
+    if (!this.apiKey) {
+      throw new ProviderError('PROVIDER_NOT_CONFIGURED', 'The anthropic provider connection has no API key.');
+    }
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), this.timeoutMs);
+    try {
+      let response: Response;
+      try {
+        response = await this.fetchImpl(`${this.baseUrl}/v1/models`, {
+          method: 'GET',
+          headers: {
+            'x-api-key': this.apiKey,
+            'anthropic-version': '2023-06-01',
+            accept: 'application/json',
+          },
+          signal: controller.signal,
+        });
+      } catch (error) {
+        throw this.mapRequestError(error);
+      }
+      if (!response.ok) {
+        throw new ProviderError('PROVIDER_HTTP_ERROR', `Provider returned HTTP ${response.status}`, {
+          retryable: response.status >= 500 || response.status === 429,
+          status: response.status,
+        });
+      }
+      const json = (await response.json()) as { data?: Array<{ id?: string }> };
+      return { ok: true, models: (json.data ?? []).map((item) => String(item.id ?? '')).filter(Boolean).slice(0, 50) };
     } finally {
       clearTimeout(timer);
     }

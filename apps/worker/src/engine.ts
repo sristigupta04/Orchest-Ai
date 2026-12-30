@@ -1,12 +1,17 @@
-import type { Prisma, PrismaClient } from '@prisma/client';
+import { Prisma, type PrismaClient } from '@prisma/client';
 import {
   createProvider,
+  createSafeFetch,
   defaultToolRegistry,
+  intEnv,
   isTerminalRunStatus,
+  parseEncryptionKey,
   ProviderError,
   redactSecrets,
   redactValue,
   ToolError,
+  PROVIDER_OUTPUT_TOKEN_CAP,
+  type GitHubToolAccess,
   type LlmMessage,
   type LlmProvider,
   type LlmResponse,
@@ -18,13 +23,21 @@ import {
   type RunJobPayload,
   type RunStatus,
 } from '@orchestai/shared';
-import type { AgentProfile, AgentRun, Task, ToolExecution } from '@prisma/client';
+import { decryptSecret } from '@orchestai/shared/node';
+import type { AgentProfile, AgentRun, Project, Task, ToolExecution } from '@prisma/client';
+
+import { createWorkerGitHubAccess, WorkerGitHubTokenError } from './github.js';
+
+export const DEFAULT_RUN_MAX_STEPS = 20;
+export const DEFAULT_RUN_MAX_TOKENS = 200000;
 
 export interface RunPlan {
   assistantContent: string;
   toolCalls: LlmToolCall[];
   provider: string;
   model: string;
+  /** Conversation up to and including the assistant message with these tool calls. */
+  history?: LlmMessage[];
 }
 
 export type JobOutcomeStatus =
@@ -62,7 +75,7 @@ interface EffectiveTool {
   requiresApproval: boolean;
 }
 
-type RunWithTaskAndAgent = AgentRun & { task: Task; agent: AgentProfile };
+type RunWithTaskAndAgent = AgentRun & { task: Task; agent: AgentProfile; project: Project };
 type ExecutionWithApproval = ToolExecution & {
   approval: { id: string; status: string } | null;
 };
@@ -78,6 +91,23 @@ function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
 }
 
+/** Rough token estimate for the final report reserve: 4 characters per token. */
+export function estimateContextTokens(systemPrompt: string, messages: LlmMessage[]): number {
+  let chars = systemPrompt.length;
+  for (const message of messages) {
+    chars += message.content.length;
+    for (const call of message.toolCalls ?? []) {
+      chars += call.name.length + JSON.stringify(call.input ?? {}).length;
+    }
+  }
+  return Math.ceil(chars / 4);
+}
+
+/** Tokens reserved for the final report: current context size plus the output cap (4,096). */
+export function computeReportReserve(systemPrompt: string, messages: LlmMessage[]): number {
+  return estimateContextTokens(systemPrompt, messages) + PROVIDER_OUTPUT_TOKEN_CAP;
+}
+
 /**
  * The orchestration engine. It is independent of RabbitMQ so it can be tested
  * directly and reused by the queue consumer.
@@ -88,6 +118,10 @@ function isRecord(value: unknown): value is Record<string, unknown> {
  * - A rejected approval never triggers tool execution; the run is finalized as
  *   rejected without publishing a new job.
  * - Cancellation is checked at safe checkpoints (before each tool call).
+ * - Real providers use the run owner's encrypted connection only. There is no
+ *   environment key fallback and no mock fallback.
+ * - Model calls and tool loops stop at the step limit and token limit and keep
+ *   a partial result.
  */
 export class OrchestrationEngine {
   private readonly prisma: PrismaClient;
@@ -110,7 +144,7 @@ export class OrchestrationEngine {
   async processJob(job: RunJobPayload): Promise<JobOutcome> {
     const run = await this.prisma.agentRun.findUnique({
       where: { id: job.runId },
-      include: { task: true, agent: true },
+      include: { task: true, agent: true, project: true },
     });
     if (!run) {
       this.logger?.warn('Job ignored: run does not exist', { runId: job.runId });
@@ -183,14 +217,16 @@ export class OrchestrationEngine {
       await this.failRun(run.id, run.taskId, `Unknown provider "${agent.provider}" on agent profile.`);
       return { status: 'failed' };
     }
-    const provider = this.createProvider(providerName);
+
+    let provider: LlmProvider;
+    try {
+      provider = await this.resolveProvider(providerName, run);
+    } catch (error) {
+      await this.failRun(run.id, run.taskId, error instanceof Error ? error.message : String(error));
+      return { status: 'failed' };
+    }
     if (!provider.isConfigured()) {
-      const summary = provider.configSummary();
-      await this.failRun(
-        run.id,
-        run.taskId,
-        `Provider "${providerName}" is not configured. Missing: ${summary.missing.join(', ') || 'credentials'}.`,
-      );
+      await this.failRun(run.id, run.taskId, `Provider "${providerName}" is not configured.`);
       return { status: 'failed' };
     }
 
@@ -203,60 +239,26 @@ export class OrchestrationEngine {
         inputSchema: entry.tool.inputSchema,
       }));
     const userMessage = this.buildUserMessage(run);
+    const githubAccess = await this.resolveGitHubAccess(run);
 
-    // Step 1: plan (first LLM call) unless a plan from a previous attempt exists.
-    let plan = this.readPlan(run.plan);
-    if (!plan) {
-      let response: LlmResponse;
-      try {
-        response = await provider.complete({
-          system: agent.systemPrompt,
-          messages: [{ role: 'user', content: userMessage }],
-          tools: toolSpecs,
-          model: agent.model,
-          temperature: agent.temperature,
-          maxTokens: 1024,
-        });
-      } catch (error) {
-        return await this.handleProviderError(run, attempt, error);
-      }
-      await this.log(
-        run.id,
-        'info',
-        `Model "${response.model}" responded (${response.stopReason}). Tool calls requested: ${response.toolCalls.length}.`,
-        {
-          provider: response.provider,
-          model: response.model,
-          stopReason: response.stopReason,
-          toolCalls: response.toolCalls.map((call) => call.name),
-          usage: response.usage ?? null,
-        },
-      );
+    const maxSteps = run.maxSteps > 0 ? run.maxSteps : intEnv('RUN_DEFAULT_MAX_STEPS', DEFAULT_RUN_MAX_STEPS, this.env);
+    const maxTokens =
+      run.maxTokens > 0 ? run.maxTokens : intEnv('RUN_DEFAULT_MAX_TOKENS', DEFAULT_RUN_MAX_TOKENS, this.env);
 
-      if (response.toolCalls.length === 0) {
-        await this.completeRun(run, {
-          content: response.content,
-          provider: response.provider,
-          model: response.model,
-          usage: response.usage ?? null,
-        });
-        return { status: 'completed' };
-      }
+    let savedPlan = this.readPlan(run.plan);
+    let messages: LlmMessage[] = savedPlan?.history?.length
+      ? savedPlan.history
+      : [{ role: 'user', content: userMessage }];
+    let pendingPlan: RunPlan | null = savedPlan && savedPlan.toolCalls.length > 0 ? savedPlan : null;
+    if (savedPlan && savedPlan.toolCalls.length === 0) pendingPlan = null;
+    const allToolCalls: LlmToolCall[] = [];
+    let tokensUsed = run.tokensUsed ?? 0;
+    let totalInput = 0;
+    let totalOutput = 0;
+    let lastContent = '';
 
-      plan = {
-        assistantContent: response.content,
-        toolCalls: response.toolCalls,
-        provider: response.provider,
-        model: response.model,
-      };
-      await this.prisma.agentRun.update({
-        where: { id: run.id },
-        data: { plan: plan as unknown as Prisma.InputJsonValue },
-      });
-    }
-
-    // Step 2: walk through the planned tool calls in order.
-    for (const call of plan.toolCalls) {
+    for (let iteration = 0; iteration <= maxSteps + 2; iteration += 1) {
+      // Fresh cancellation/terminal check at each safe checkpoint.
       const fresh = await this.prisma.agentRun.findUnique({
         where: { id: run.id },
         select: { cancelRequested: true, status: true },
@@ -269,122 +271,224 @@ export class OrchestrationEngine {
         return await this.finalizeCancelled(run, 'Cancellation requested by the user.');
       }
 
-      const existing = await this.prisma.toolExecution.findFirst({
-        where: { runId: run.id, callId: call.id },
-        include: { approval: true },
-      });
+      if (!pendingPlan) {
+        const assistantTurns = messages.filter((message) => message.role === 'assistant' && (message.toolCalls?.length ?? 0) > 0).length;
+        if (assistantTurns >= maxSteps) {
+          await this.log(run.id, 'warn', `Step limit reached (${maxSteps} steps). Saving partial result.`);
+          await this.completeRun(
+            run,
+            {
+              content: lastContent || `Partial result: the run reached the step limit (${maxSteps} steps) before finishing.`,
+              provider: provider.name,
+              model: agent.model,
+              usage: { inputTokens: totalInput, outputTokens: totalOutput },
+              toolCalls: allToolCalls.map((call) => ({ id: call.id, name: call.name, input: call.input })),
+              partial: true,
+              finishReason: 'max_steps',
+            },
+            { tokensUsed },
+          );
+          return { status: 'completed' };
+        }
+        const reserve = computeReportReserve(agent.systemPrompt, messages);
+        if (tokensUsed + reserve > maxTokens) {
+          await this.log(
+            run.id,
+            'warn',
+            `Token limit reached (${tokensUsed} of ${maxTokens} tokens used, ${reserve} reserved for the final report). Saving partial result.`,
+          );
+          await this.completeRun(
+            run,
+            {
+              content: lastContent || `Partial result: the token limit (${maxTokens} tokens) was reached before finishing.`,
+              provider: provider.name,
+              model: agent.model,
+              usage: { inputTokens: totalInput, outputTokens: totalOutput },
+              toolCalls: allToolCalls.map((call) => ({ id: call.id, name: call.name, input: call.input })),
+              partial: true,
+              finishReason: 'max_tokens',
+            },
+            { tokensUsed },
+          );
+          return { status: 'completed' };
+        }
 
-      if (existing) {
-        const outcome = await this.handleExistingExecution(run, call, existing, effectiveTools);
-        if (outcome) return outcome;
-        continue;
-      }
+        let response: LlmResponse;
+        try {
+          response = await provider.complete({
+            system: agent.systemPrompt,
+            messages,
+            tools: toolSpecs,
+            model: agent.model,
+            temperature: agent.temperature,
+            maxTokens: PROVIDER_OUTPUT_TOKEN_CAP,
+          });
+        } catch (error) {
+          return await this.handleProviderError(run, attempt, error);
+        }
 
-      const effective = effectiveTools.get(call.name);
-      if (!effective || !effective.enabled) {
-        const reason = effective
-          ? `Tool "${call.name}" is disabled in the tool registry.`
-          : `Tool "${call.name}" is not available to agent "${agent.name}".`;
-        await this.prisma.toolExecution.create({
-          data: {
-            runId: run.id,
-            callId: call.id,
-            toolName: call.name,
-            input: (call.input ?? {}) as Prisma.InputJsonValue,
-            status: 'failed',
-            error: reason,
-            startedAt: new Date(),
-            finishedAt: new Date(),
+        const callInput = response.usage?.inputTokens ?? 0;
+        const callOutput = response.usage?.outputTokens ?? 0;
+        totalInput += callInput;
+        totalOutput += callOutput;
+        tokensUsed += callInput + callOutput;
+        await this.prisma.agentRun.update({ where: { id: run.id }, data: { tokensUsed } });
+
+        await this.log(
+          run.id,
+          'info',
+          `Model "${response.model}" responded (${response.stopReason}). Tool calls requested: ${response.toolCalls.length}.`,
+          {
+            provider: response.provider,
+            model: response.model,
+            stopReason: response.stopReason,
+            toolCalls: response.toolCalls.map((call) => call.name),
+            usage: response.usage ?? null,
+            tokensUsed,
           },
+        );
+
+        if (response.content) lastContent = response.content;
+
+        if (response.toolCalls.length === 0) {
+          await this.completeRun(
+            run,
+            {
+              content: response.content,
+              provider: response.provider,
+              model: response.model,
+              usage: { inputTokens: totalInput, outputTokens: totalOutput },
+              toolCalls: allToolCalls.map((call) => ({ id: call.id, name: call.name, input: call.input })),
+            },
+            { tokensUsed },
+          );
+          return { status: 'completed' };
+        }
+
+        const assistantMessage: LlmMessage = {
+          role: 'assistant',
+          content: response.content,
+          toolCalls: response.toolCalls,
+        };
+        messages = [...messages, assistantMessage];
+        pendingPlan = {
+          assistantContent: response.content,
+          toolCalls: response.toolCalls,
+          provider: response.provider,
+          model: response.model,
+          history: messages,
+        };
+        await this.prisma.agentRun.update({
+          where: { id: run.id },
+          data: { plan: pendingPlan as unknown as Prisma.InputJsonValue, tokensUsed },
         });
-        await this.log(run.id, 'warn', `Tool request blocked: ${reason}`, { toolName: call.name });
-        await this.failRun(run.id, run.taskId, reason);
-        return { status: 'failed' };
       }
 
-      if (effective.requiresApproval) {
-        await this.createApprovalRequest(run, call, effective.tool);
-        return { status: 'awaiting_approval' };
+      // Walk through the pending tool calls in order.
+      const toolMessages: LlmMessage[] = [];
+      for (const call of pendingPlan.toolCalls) {
+        const check = await this.prisma.agentRun.findUnique({
+          where: { id: run.id },
+          select: { cancelRequested: true, status: true },
+        });
+        if (!check) return { status: 'skipped', reason: 'run-deleted' };
+        if (isTerminalRunStatus(check.status as RunStatus)) {
+          return { status: 'skipped', reason: 'run-already-finished' };
+        }
+        if (check.cancelRequested) {
+          return await this.finalizeCancelled(run, 'Cancellation requested by the user.');
+        }
+
+        const existing = await this.prisma.toolExecution.findFirst({
+          where: { runId: run.id, callId: call.id },
+          include: { approval: true },
+        });
+
+        if (existing) {
+          const outcome = await this.handleExistingExecution(run, call, existing, effectiveTools, githubAccess);
+          if (outcome) return outcome;
+        } else {
+          const effective = effectiveTools.get(call.name);
+          if (!effective || !effective.enabled) {
+            const reason = effective
+              ? `Tool "${call.name}" is disabled in the tool registry.`
+              : `Tool "${call.name}" is not available to agent "${agent.name}".`;
+            await this.prisma.toolExecution.create({
+              data: {
+                runId: run.id,
+                callId: call.id,
+                toolName: call.name,
+                input: (call.input ?? {}) as Prisma.InputJsonValue,
+                status: 'failed',
+                error: reason,
+                startedAt: new Date(),
+                finishedAt: new Date(),
+              },
+            });
+            await this.log(run.id, 'warn', `Tool request blocked: ${reason}`, { toolName: call.name });
+            await this.failRun(run.id, run.taskId, reason);
+            return { status: 'failed' };
+          }
+
+          if (effective.requiresApproval) {
+            await this.createApprovalRequest(run, call, effective.tool);
+            return { status: 'awaiting_approval' };
+          }
+
+          const created = await this.prisma.toolExecution.create({
+            data: {
+              runId: run.id,
+              callId: call.id,
+              toolName: call.name,
+              input: (call.input ?? {}) as Prisma.InputJsonValue,
+              status: 'running',
+              startedAt: new Date(),
+            },
+          });
+          const result = await this.executeTool(run, call, created, effective.tool, githubAccess);
+          if (result.status === 'failed') {
+            return await this.failFromToolResult(run, attempt, result);
+          }
+        }
+
+        const resolved = await this.prisma.toolExecution.findFirst({
+          where: { runId: run.id, callId: call.id },
+        });
+        let content: string;
+        if (resolved?.status === 'succeeded') {
+          content = this.stringifyOutput(resolved.output);
+        } else {
+          content = `Tool failed: ${resolved?.error ?? 'unknown error'}`;
+        }
+        toolMessages.push({ role: 'tool', toolCallId: call.id, name: call.name, content });
       }
 
-      // Tool does not require approval: execute immediately.
-      const created = await this.prisma.toolExecution.create({
-        data: {
-          runId: run.id,
-          callId: call.id,
-          toolName: call.name,
-          input: (call.input ?? {}) as Prisma.InputJsonValue,
-          status: 'running',
-          startedAt: new Date(),
-        },
-      });
-      const result = await this.executeTool(run, call, created, effective.tool);
-      if (result.status === 'failed') {
-        const message = result.error ?? `Tool "${call.name}" failed.`;
-        await this.failRun(run.id, run.taskId, message);
-        return { status: 'failed' };
-      }
+      allToolCalls.push(...pendingPlan.toolCalls);
+      messages = [...messages, ...toolMessages];
+      pendingPlan = null;
+      await this.prisma.agentRun.update({ where: { id: run.id }, data: { plan: Prisma.JsonNull } });
     }
 
-    // Step 3: all tool calls resolved — final LLM call with tool results.
-    const finalExecutions = await this.prisma.toolExecution.findMany({
-      where: { runId: run.id },
-      include: { approval: true },
-    });
-    const byCallId = new Map<string, ExecutionWithApproval>();
-    for (const execution of finalExecutions) {
-      if (execution.callId) byCallId.set(execution.callId, execution);
-    }
-    const toolMessages: LlmMessage[] = plan.toolCalls.map((call) => {
-      const execution = byCallId.get(call.id);
-      let content: string;
-      if (execution?.status === 'succeeded') {
-        content = this.stringifyOutput(execution.output);
-      } else {
-        content = `Tool failed: ${execution?.error ?? 'unknown error'}`;
+    await this.failRun(run.id, run.taskId, 'The agent loop exceeded the maximum number of iterations.');
+    return { status: 'failed' };
+  }
+
+  private async failFromToolResult(
+    run: RunWithTaskAndAgent,
+    attempt: number,
+    result: { status: 'failed'; error?: string; retryable?: boolean },
+  ): Promise<JobOutcome> {
+    const message = result.error ?? 'Tool failed.';
+    if (result.retryable) {
+      if (attempt + 1 < run.maxAttempts) {
+        await this.log(run.id, 'warn', `${message} The job will be retried.`, { attempt });
+        throw new RetryableJobError(message);
       }
-      return { role: 'tool', toolCallId: call.id, name: call.name, content };
-    });
-
-    const messages: LlmMessage[] = [
-      { role: 'user', content: userMessage },
-      { role: 'assistant', content: plan.assistantContent, toolCalls: plan.toolCalls },
-      ...toolMessages,
-    ];
-
-    let finalResponse: LlmResponse;
-    try {
-      finalResponse = await provider.complete({
-        system: agent.systemPrompt,
-        messages,
-        tools: toolSpecs,
-        model: agent.model,
-        temperature: agent.temperature,
-        maxTokens: 1024,
-      });
-    } catch (error) {
-      return await this.handleProviderError(run, attempt, error);
+      await this.failRun(run.id, run.taskId, `${message} (after ${run.maxAttempts} attempts)`);
+      throw new NonRetryableJobError(message);
     }
-
-    await this.log(
-      run.id,
-      'info',
-      `Model "${finalResponse.model}" produced the final response.`,
-      {
-        provider: finalResponse.provider,
-        model: finalResponse.model,
-        stopReason: finalResponse.stopReason,
-        usage: finalResponse.usage ?? null,
-      },
-    );
-    await this.completeRun(run, {
-      content: finalResponse.content,
-      provider: finalResponse.provider,
-      model: finalResponse.model,
-      usage: finalResponse.usage ?? null,
-      toolCalls: plan.toolCalls.map((call) => ({ id: call.id, name: call.name, input: call.input })),
-    });
-    return { status: 'completed' };
+    await this.failRun(run.id, run.taskId, message);
+    return { status: 'failed' };
   }
 
   /**
@@ -396,6 +500,7 @@ export class OrchestrationEngine {
     call: LlmToolCall,
     execution: ExecutionWithApproval,
     effectiveTools: Map<string, EffectiveTool>,
+    githubAccess?: GitHubToolAccess,
   ): Promise<JobOutcome | null> {
     switch (execution.status) {
       case 'succeeded':
@@ -410,7 +515,6 @@ export class OrchestrationEngine {
       case 'cancelled':
         return await this.finalizeCancelled(run, 'The approval for this tool action was cancelled.');
       case 'running': {
-        // A previous worker stopped while the tool was running. Do not repeat side effects.
         const message = `Tool "${call.name}" was interrupted by a worker restart and was not repeated automatically.`;
         await this.prisma.toolExecution.update({
           where: { id: execution.id },
@@ -436,14 +540,16 @@ export class OrchestrationEngine {
         if (approval.status === 'cancelled') {
           return await this.finalizeCancelled(run, 'The approval for this tool action was cancelled.');
         }
-        // approval.status === 'approved' -> execute the real tool now.
         const tool = effectiveTools.get(call.name)?.tool ?? defaultToolRegistry.get(call.name);
         if (!tool) {
           await this.failRun(run.id, run.taskId, `Tool "${call.name}" is no longer registered.`);
           return { status: 'failed' };
         }
-        const result = await this.executeTool(run, call, execution, tool);
+        const result = await this.executeTool(run, call, execution, tool, githubAccess);
         if (result.status === 'failed') {
+          if (result.retryable) {
+            throw new RetryableJobError(result.error ?? `Tool "${call.name}" failed.`);
+          }
           await this.failRun(run.id, run.taskId, result.error ?? `Tool "${call.name}" failed.`);
           return { status: 'failed' };
         }
@@ -453,6 +559,73 @@ export class OrchestrationEngine {
         await this.failRun(run.id, run.taskId, `Unknown tool execution status "${String(execution.status)}".`);
         return { status: 'failed' };
       }
+    }
+  }
+
+  // ---------------------------------------------------------------------------
+  // Provider and GitHub resolution
+  // ---------------------------------------------------------------------------
+
+  private async resolveProvider(providerName: ProviderName, run: RunWithTaskAndAgent): Promise<LlmProvider> {
+    const allowLocal = this.env.ALLOW_LOCAL_AI_ENDPOINTS === 'true';
+    const fetchImpl: typeof fetch =
+      this.fetchImpl ?? (createSafeFetch({ allowLocal }) as unknown as typeof fetch);
+    if (providerName === 'mock') {
+      return createProvider('mock', { env: this.env, fetchImpl });
+    }
+    const connection = await this.prisma.aiProviderConnection.findUnique({
+      where: { userId_provider: { userId: run.project.userId, provider: providerName } },
+    });
+    if (!connection) {
+      throw new Error(
+        `PROVIDER_NOT_CONFIGURED: the task owner has no "${providerName}" AI connection. Add one in Settings.`,
+      );
+    }
+    let apiKey: string;
+    try {
+      apiKey = decryptSecret(connection.apiKeyCiphertext, parseEncryptionKey(this.env.CONNECTION_ENCRYPTION_KEY));
+    } catch {
+      throw new Error(
+        `PROVIDER_NOT_CONFIGURED: the "${providerName}" AI connection could not be decrypted. Check CONNECTION_ENCRYPTION_KEY or save the key again.`,
+      );
+    }
+    return createProvider(providerName, {
+      env: this.env,
+      fetchImpl,
+      apiKey,
+      baseUrl: connection.baseUrl ?? undefined,
+      defaultModel: connection.defaultModel ?? undefined,
+      allowLocalEndpoints: allowLocal,
+    });
+  }
+
+  private async resolveGitHubAccess(run: RunWithTaskAndAgent): Promise<GitHubToolAccess | undefined> {
+    const githubTools = ['github_list_files', 'github_read_file'];
+    if (!run.agent.tools.some((name) => githubTools.includes(name))) return undefined;
+    const connection = await this.prisma.gitHubConnection.findUnique({
+      where: { userId: run.project.userId },
+      include: { repoSelection: true },
+    });
+    if (!connection || connection.needsReconnect || !connection.installationId) return undefined;
+    const selection = connection.repoSelection;
+    if (!selection) return undefined;
+    try {
+      return createWorkerGitHubAccess(
+        { prisma: this.prisma, env: this.env, fetchImpl: this.fetchImpl },
+        run.project.userId,
+        { installationId: connection.installationId },
+        {
+          repoId: selection.repoId,
+          repoFullName: selection.repoFullName,
+          defaultBranch: selection.defaultBranch,
+          installationId: selection.installationId,
+        },
+      );
+    } catch (error) {
+      if (error instanceof WorkerGitHubTokenError) {
+        this.logger?.warn('GitHub access could not be prepared', { runId: run.id, code: error.code });
+      }
+      return undefined;
     }
   }
 
@@ -527,7 +700,8 @@ export class OrchestrationEngine {
     call: LlmToolCall,
     execution: Pick<ToolExecution, 'id'>,
     tool: OrchestTool,
-  ): Promise<{ status: 'succeeded' | 'failed'; error?: string }> {
+    githubAccess?: GitHubToolAccess,
+  ): Promise<{ status: 'succeeded' | 'failed'; error?: string; retryable?: boolean }> {
     const startedAt = new Date();
     await this.prisma.toolExecution.update({
       where: { id: execution.id },
@@ -540,7 +714,11 @@ export class OrchestrationEngine {
     });
 
     try {
-      const result = await tool.execute(call.input, { env: this.env, fetchImpl: this.fetchImpl });
+      const result = await tool.execute(call.input, {
+        env: this.env,
+        fetchImpl: this.fetchImpl,
+        ...(githubAccess ? { github: githubAccess } : {}),
+      });
       const finishedAt = new Date();
       await this.prisma.toolExecution.update({
         where: { id: execution.id },
@@ -561,7 +739,8 @@ export class OrchestrationEngine {
       const finishedAt = new Date();
       const code = error instanceof ToolError ? error.code : 'TOOL_ERROR';
       const message = error instanceof Error ? error.message : String(error);
-      const errorText = `${code}: ${message}`;
+      const errorText = redactSecrets(`${code}: ${message}`, this.env);
+      const retryable = error instanceof ToolError ? error.retryable : false;
       await this.prisma.toolExecution.update({
         where: { id: execution.id },
         data: { status: 'failed', error: errorText, finishedAt },
@@ -572,7 +751,7 @@ export class OrchestrationEngine {
         code,
         durationMs: finishedAt.getTime() - startedAt.getTime(),
       });
-      return { status: 'failed', error: `Tool "${call.name}" failed. ${errorText}` };
+      return { status: 'failed', error: `Tool "${call.name}" failed. ${errorText}`, retryable };
     }
   }
 
@@ -588,7 +767,10 @@ export class OrchestrationEngine {
       model: string;
       usage: { inputTokens?: number; outputTokens?: number } | null;
       toolCalls?: Array<{ id: string; name: string; input: Record<string, unknown> }>;
+      partial?: boolean;
+      finishReason?: string;
     },
+    options: { tokensUsed?: number } = {},
   ): Promise<void> {
     const now = new Date();
     await this.prisma.$transaction([
@@ -599,15 +781,19 @@ export class OrchestrationEngine {
           output: output as unknown as Prisma.InputJsonValue,
           error: null,
           finishedAt: now,
+          finishReason: output.finishReason ?? 'completed',
+          ...(options.tokensUsed !== undefined ? { tokensUsed: options.tokensUsed } : {}),
         },
       }),
       this.prisma.task.update({ where: { id: run.taskId }, data: { status: 'completed' } }),
       this.prisma.executionLog.create({
         data: {
           runId: run.id,
-          level: 'info',
-          message: 'Run completed successfully.',
-          data: { provider: output.provider, model: output.model },
+          level: output.partial ? 'warn' : 'info',
+          message: output.partial
+            ? `Run completed with a partial result (${output.finishReason}).`
+            : 'Run completed successfully.',
+          data: { provider: output.provider, model: output.model, ...(output.partial ? { partial: true } : {}) },
         },
       }),
     ]);
@@ -751,12 +937,8 @@ export class OrchestrationEngine {
     }
   }
 
-  private createProvider(provider: ProviderName): LlmProvider {
-    return createProvider(provider, { env: this.env, fetchImpl: this.fetchImpl });
-  }
-
   private toProviderName(value: string): ProviderName | null {
-    return value === 'mock' || value === 'anthropic' ? value : null;
+    return value === 'mock' || value === 'anthropic' || value === 'openai' ? value : null;
   }
 
   private readPlan(value: unknown): RunPlan | null {
@@ -773,12 +955,37 @@ export class OrchestrationEngine {
         input: isRecord(item.input) ? item.input : {},
       });
     }
-    if (toolCalls.length === 0) return null;
+    let history: LlmMessage[] | undefined;
+    if (Array.isArray(value.history)) {
+      history = [];
+      for (const item of value.history) {
+        if (!isRecord(item) || typeof item.content !== 'string') return null;
+        const role = item.role === 'assistant' || item.role === 'tool' ? item.role : 'user';
+        const message: LlmMessage = { role, content: item.content };
+        if (role === 'tool') {
+          if (typeof item.toolCallId === 'string') message.toolCallId = item.toolCallId;
+          if (typeof item.name === 'string') message.name = item.name;
+        }
+        if (role === 'assistant' && Array.isArray(item.toolCalls)) {
+          message.toolCalls = [];
+          for (const rawCall of item.toolCalls) {
+            if (!isRecord(rawCall) || typeof rawCall.id !== 'string' || typeof rawCall.name !== 'string') continue;
+            message.toolCalls.push({
+              id: rawCall.id,
+              name: rawCall.name,
+              input: isRecord(rawCall.input) ? rawCall.input : {},
+            });
+          }
+        }
+        history.push(message);
+      }
+    }
     return {
       assistantContent: value.assistantContent,
       toolCalls,
       provider: typeof value.provider === 'string' ? value.provider : 'unknown',
       model: typeof value.model === 'string' ? value.model : 'unknown',
+      ...(history && history.length > 0 ? { history } : {}),
     };
   }
 
@@ -801,6 +1008,6 @@ export class OrchestrationEngine {
     } catch {
       text = String(output);
     }
-    return text.length > 6000 ? `${text.slice(0, 6000)}...` : text;
+    return text.length > 12000 ? `${text.slice(0, 12000)}...` : text;
   }
 }
