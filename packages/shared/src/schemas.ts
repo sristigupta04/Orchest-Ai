@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { WORKSPACE_ROLES } from './rbac.js';
 
 /** Shared validation schemas used by the API and the frontend forms. */
 
@@ -145,3 +146,15 @@ export type UpdateAgentInput = z.infer<typeof updateAgentSchema>;
 export type CreateTaskInput = z.infer<typeof createTaskSchema>;
 export type ApprovalDecisionInput = z.infer<typeof approvalDecisionSchema>;
 export type UpdateToolInput = z.infer<typeof updateToolSchema>;
+
+const workspaceRoleSchema = z.enum(WORKSPACE_ROLES);
+
+export const workspaceNameSchema = z.object({
+  name: z.string().trim().min(2, 'Name must be at least 2 characters').max(80),
+});
+export const inviteMemberSchema = z.object({ email: emailSchema, role: workspaceRoleSchema.default('member') });
+export const updateMemberSchema = z.object({ role: workspaceRoleSchema });
+export const acceptInvitationSchema = z.object({ token: z.string().trim().min(20).max(200) });
+export const toolPolicySchema = z
+  .object({ blocked: z.boolean().optional(), requireApproval: z.boolean().optional() })
+  .refine((value) => Object.keys(value).length > 0, { message: 'Provide at least one field to update' });

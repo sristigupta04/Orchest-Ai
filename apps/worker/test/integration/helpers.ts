@@ -82,6 +82,8 @@ const TEST_TABLES = [
   'ToolDefinition',
   'ProviderSetting',
   'WorkerHeartbeat',
+  'AuditEvent',
+  'Workspace',
   'User',
 ];
 

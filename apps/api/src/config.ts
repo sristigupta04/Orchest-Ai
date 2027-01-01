@@ -48,6 +48,10 @@ export function loadGitHubConfig(env: Record<string, string | undefined>): GitHu
 }
 
 export function loadConfig(env: Record<string, string | undefined> = process.env): ApiConfig {
+  const secret = env.AUTH_SECRET ?? '';
+  if (env.NODE_ENV === 'production' && (secret.length < 32 || secret.startsWith('replace-me'))) {
+    throw new Error('AUTH_SECRET must be a random value of at least 32 characters in production');
+  }
   return {
     nodeEnv: env.NODE_ENV ?? 'development',
     host: env.API_HOST?.trim() || '127.0.0.1',

@@ -9,6 +9,7 @@ import {
 } from '@orchestai/shared';
 import { parseInput } from '../lib/parse.js';
 import { badRequest, notFound, serviceUnavailable } from '../errors.js';
+import { currentWorkspace, requireProject, visibleAgents } from '../services/access.js';
 import { runSummaryInclude, shapeRun } from '../serializers.js';
 
 const taskListQuerySchema = z.object({
@@ -21,17 +22,16 @@ export async function taskRoutes(app: FastifyInstance): Promise<void> {
     const body = parseInput(createTaskSchema, request.body);
     const userId = request.user!.id;
 
-    const project = await app.prisma.project.findFirst({
-      where: { id: body.projectId, userId },
-    });
-    if (!project) throw notFound('Project');
+    const project = await requireProject(app, userId, body.projectId, 'tasks.create');
 
     const projectConfig = (project.config ?? {}) as ProjectConfig;
     const requestedAgentId = body.agentId ?? projectConfig.defaultAgentId ?? null;
     const agent = requestedAgentId
-      ? await app.prisma.agentProfile.findUnique({ where: { id: requestedAgentId } })
+      ? await app.prisma.agentProfile.findFirst({
+          where: { id: requestedAgentId, ...visibleAgents(project.workspaceId) },
+        })
       : await app.prisma.agentProfile.findFirst({
-          where: { enabled: true },
+          where: { enabled: true, ...visibleAgents(project.workspaceId) },
           orderBy: { createdAt: 'asc' },
         });
     if (!agent) {
@@ -55,6 +55,7 @@ export async function taskRoutes(app: FastifyInstance): Promise<void> {
           description: body.description,
           input: (body.input ?? {}) as Prisma.InputJsonValue,
           status: 'queued',
+          createdById: userId,
         },
       });
       const createdRun = await tx.agentRun.create({
@@ -70,6 +71,7 @@ export async function taskRoutes(app: FastifyInstance): Promise<void> {
           } as Prisma.InputJsonValue,
           attempt: 0,
           maxAttempts,
+          createdById: userId,
         },
       });
       await tx.executionLog.create({
@@ -114,21 +116,19 @@ export async function taskRoutes(app: FastifyInstance): Promise<void> {
 
   app.get('/tasks', { preHandler: app.authenticate }, async (request) => {
     const query = parseInput(taskListQuerySchema, request.query);
-    const userId = request.user!.id;
-    const projects = await app.prisma.project.findMany({ where: { userId }, select: { id: true } });
-    const projectIds = projects.map((project) => project.id);
-    if (query.projectId && !projectIds.includes(query.projectId)) throw notFound('Project');
+    if (query.projectId) await requireProject(app, request.user!.id, query.projectId);
+    const scope = query.projectId
+      ? { projectId: query.projectId }
+      : { project: { workspaceId: (await currentWorkspace(app, request)).id } };
 
     const tasks = await app.prisma.task.findMany({
-      where: {
-        projectId: query.projectId ? query.projectId : { in: projectIds },
-      },
+      where: scope,
       orderBy: { createdAt: 'desc' },
       take: query.limit,
       include: {
         project: { select: { id: true, name: true } },
         agent: { select: { id: true, name: true } },
-        runs: { orderBy: { createdAt: 'desc' }, take: 1 },
+        runs: { where: { parentRunId: null }, orderBy: { createdAt: 'desc' }, take: 1 },
       },
     });
 
@@ -145,7 +145,7 @@ export async function taskRoutes(app: FastifyInstance): Promise<void> {
   app.get('/tasks/:id', { preHandler: app.authenticate }, async (request) => {
     const { id } = parseInput(idParamSchema, request.params);
     const task = await app.prisma.task.findFirst({
-      where: { id, project: { userId: request.user!.id } },
+      where: { id, project: { workspace: { members: { some: { userId: request.user!.id } } } } },
       include: {
         project: { select: { id: true, name: true } },
         agent: { select: { id: true, name: true, provider: true, model: true } },

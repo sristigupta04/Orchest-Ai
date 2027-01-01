@@ -2,15 +2,17 @@ import type { FastifyInstance } from 'fastify';
 import { approvalDecisionSchema, approvalListQuerySchema, idParamSchema } from '@orchestai/shared';
 import { parseInput } from '../lib/parse.js';
 import { conflict, notFound, serviceUnavailable } from '../errors.js';
+import { currentWorkspace, requireRun } from '../services/access.js';
 import { approvalRunInclude, shapeApproval } from '../serializers.js';
 
 export async function approvalRoutes(app: FastifyInstance): Promise<void> {
   app.get('/approvals', { preHandler: app.authenticate }, async (request) => {
     const query = parseInput(approvalListQuerySchema, request.query);
+    const workspace = await currentWorkspace(app, request);
     const approvals = await app.prisma.approvalRequest.findMany({
       where: {
         ...(query.status !== 'all' ? { status: query.status } : {}),
-        run: { project: { userId: request.user!.id } },
+        run: { project: { workspaceId: workspace.id } },
       },
       orderBy: { createdAt: 'desc' },
       take: query.limit,
@@ -22,7 +24,7 @@ export async function approvalRoutes(app: FastifyInstance): Promise<void> {
   app.get('/approvals/:id', { preHandler: app.authenticate }, async (request) => {
     const { id } = parseInput(idParamSchema, request.params);
     const approval = await app.prisma.approvalRequest.findFirst({
-      where: { id, run: { project: { userId: request.user!.id } } },
+      where: { id, run: { project: { workspace: { members: { some: { userId: request.user!.id } } } } } },
       include: approvalRunInclude,
     });
     if (!approval) throw notFound('Approval request');
@@ -35,10 +37,11 @@ export async function approvalRoutes(app: FastifyInstance): Promise<void> {
     const userId = request.user!.id;
 
     const approval = await app.prisma.approvalRequest.findFirst({
-      where: { id, run: { project: { userId } } },
+      where: { id, run: { project: { workspace: { members: { some: { userId } } } } } },
       include: { run: { include: { task: { select: { id: true } } } } },
     });
     if (!approval) throw notFound('Approval request');
+    await requireRun(app, userId, approval.runId, 'approvals.decide', 'Approval request');
     if (approval.status !== 'pending') {
       throw conflict('APPROVAL_ALREADY_DECIDED', `This approval request is already ${approval.status}`);
     }
@@ -119,10 +122,11 @@ export async function approvalRoutes(app: FastifyInstance): Promise<void> {
     const userId = request.user!.id;
 
     const approval = await app.prisma.approvalRequest.findFirst({
-      where: { id, run: { project: { userId } } },
+      where: { id, run: { project: { workspace: { members: { some: { userId } } } } } },
       include: { run: { include: { task: { select: { id: true } } } } },
     });
     if (!approval) throw notFound('Approval request');
+    await requireRun(app, userId, approval.runId, 'approvals.decide', 'Approval request');
     if (approval.status !== 'pending') {
       throw conflict('APPROVAL_ALREADY_DECIDED', `This approval request is already ${approval.status}`);
     }

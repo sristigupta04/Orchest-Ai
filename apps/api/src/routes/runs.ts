@@ -3,6 +3,7 @@ import { z } from 'zod';
 import { idParamSchema, isTerminalRunStatus, runListQuerySchema, type RunStatus } from '@orchestai/shared';
 import { parseInput } from '../lib/parse.js';
 import { conflict, notFound } from '../errors.js';
+import { currentWorkspace, requireProject, requireRun } from '../services/access.js';
 import { runSummaryInclude, shapeRun } from '../serializers.js';
 
 const logsQuerySchema = z.object({
@@ -11,7 +12,7 @@ const logsQuerySchema = z.object({
 
 async function findOwnedRun(app: FastifyInstance, userId: string, runId: string) {
   return app.prisma.agentRun.findFirst({
-    where: { id: runId, project: { userId } },
+    where: { id: runId, project: { workspace: { members: { some: { userId } } } } },
     include: {
       ...runSummaryInclude,
       task: { select: { id: true, title: true } },
@@ -22,14 +23,15 @@ async function findOwnedRun(app: FastifyInstance, userId: string, runId: string)
 export async function runRoutes(app: FastifyInstance): Promise<void> {
   app.get('/runs', { preHandler: app.authenticate }, async (request) => {
     const query = parseInput(runListQuerySchema, request.query);
-    const userId = request.user!.id;
-    const projects = await app.prisma.project.findMany({ where: { userId }, select: { id: true } });
-    const projectIds = projects.map((project) => project.id);
-    if (query.projectId && !projectIds.includes(query.projectId)) throw notFound('Project');
+    if (query.projectId) await requireProject(app, request.user!.id, query.projectId);
+    const scope = query.projectId
+      ? { projectId: query.projectId }
+      : { project: { workspaceId: (await currentWorkspace(app, request)).id } };
 
     const runs = await app.prisma.agentRun.findMany({
       where: {
-        projectId: query.projectId ? query.projectId : { in: projectIds },
+        ...scope,
+        parentRunId: null,
         ...(query.status && query.status !== 'all' ? { status: query.status } : {}),
       },
       orderBy: { createdAt: 'desc' },
@@ -42,7 +44,7 @@ export async function runRoutes(app: FastifyInstance): Promise<void> {
   app.get('/runs/:id', { preHandler: app.authenticate }, async (request) => {
     const { id } = parseInput(idParamSchema, request.params);
     const run = await app.prisma.agentRun.findFirst({
-      where: { id, project: { userId: request.user!.id } },
+      where: { id, project: { workspace: { members: { some: { userId: request.user!.id } } } } },
       include: {
         task: { select: { id: true, title: true } },
         project: { select: { id: true, name: true } },
@@ -60,7 +62,7 @@ export async function runRoutes(app: FastifyInstance): Promise<void> {
     const { id } = parseInput(idParamSchema, request.params);
     const query = parseInput(logsQuerySchema, request.query);
     const run = await app.prisma.agentRun.findFirst({
-      where: { id, project: { userId: request.user!.id } },
+      where: { id, project: { workspace: { members: { some: { userId: request.user!.id } } } } },
       select: { id: true, status: true },
     });
     if (!run) throw notFound('Run');
@@ -78,6 +80,7 @@ export async function runRoutes(app: FastifyInstance): Promise<void> {
   app.post('/runs/:id/cancel', { preHandler: app.authenticate }, async (request) => {
     const { id } = parseInput(idParamSchema, request.params);
     const userId = request.user!.id;
+    await requireRun(app, userId, id, 'runs.cancel');
     const run = await findOwnedRun(app, userId, id);
     if (!run) throw notFound('Run');
     const status = run.status as RunStatus;

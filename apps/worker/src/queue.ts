@@ -11,6 +11,7 @@ import { assertTopology, type AmqpChannel, type AmqpConnection } from './topolog
 import {
   NonRetryableJobError,
   RetryableJobError,
+  RunLeasedError,
   type OrchestrationEngine,
 } from './engine.js';
 
@@ -151,6 +152,17 @@ export class RunQueueConsumer {
         ...(outcome.reason ? { reason: outcome.reason } : {}),
       });
     } catch (error) {
+      if (error instanceof RunLeasedError) {
+        // Wait in the retry queue without using up an attempt. If the other worker dies, its lease expires.
+        channel.sendToQueue(this.topology.retryQueue, message.content, {
+          persistent: true,
+          contentType: 'application/json',
+          messageId: job.runId,
+        });
+        channel.ack(message);
+        logger.info('Run is busy on another worker; trying again later', { runId: job.runId });
+        return;
+      }
       if (error instanceof RetryableJobError) {
         const nextAttempt = attempt + 1;
         if (nextAttempt < this.maxAttempts) {
@@ -178,6 +190,8 @@ export class RunQueueConsumer {
           attempts: this.maxAttempts,
           error: error.message,
         });
+        // The run may allow more attempts than this worker. Never leave it "running" with no job.
+        await this.options.engine.markRunFailed(job.runId, error.message).catch(() => undefined);
       } else if (error instanceof NonRetryableJobError) {
         logger.error('Job failed permanently', { runId: job.runId, error: error.message });
       } else {

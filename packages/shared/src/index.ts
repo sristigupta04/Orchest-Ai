@@ -7,3 +7,4 @@ export * from './redact.js';
 export * from './logger.js';
 export * from './providers/index.js';
 export * from './tools/index.js';
+export * from './rbac.js';

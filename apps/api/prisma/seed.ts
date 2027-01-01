@@ -84,7 +84,22 @@ async function main(): Promise<void> {
       },
     }));
 
-  let agent = await prisma.agentProfile.findUnique({ where: { name: 'General Assistant' } });
+  const membership = await prisma.workspaceMember.findFirst({
+    where: { userId: user.id, workspace: { kind: 'personal' } },
+  });
+  const workspaceId =
+    membership?.workspaceId ??
+    (
+      await prisma.workspace.create({
+        data: {
+          name: `${user.name}'s workspace`,
+          kind: 'personal',
+          members: { create: { userId: user.id, role: 'owner' } },
+        },
+      })
+    ).id;
+
+  let agent = await prisma.agentProfile.findFirst({ where: { name: 'General Assistant', workspaceId: null } });
   if (!agent) {
     agent = await prisma.agentProfile.create({
       data: {
@@ -113,6 +128,7 @@ async function main(): Promise<void> {
         description: 'Sample project for trying tasks, approvals and execution monitoring.',
         config: { defaultAgentId: agent.id, maxAttempts: 3 },
         userId: user.id,
+        workspaceId,
       },
     }));
 

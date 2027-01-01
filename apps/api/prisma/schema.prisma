@@ -57,6 +57,92 @@ model User {
   githubConnection   GitHubConnection?
   repoSelections     GitHubRepoSelection[]
   githubOAuthStates  GitHubOAuthState[]
+  memberships        WorkspaceMember[]
+}
+
+enum WorkspaceKind {
+  personal
+  team
+}
+
+enum WorkspaceRole {
+  owner
+  admin
+  member
+  approver
+  viewer
+}
+
+model Workspace {
+  id           String                @id @default(cuid())
+  name         String
+  kind         WorkspaceKind         @default(team)
+  createdAt    DateTime              @default(now())
+  updatedAt    DateTime              @updatedAt
+  members      WorkspaceMember[]
+  invitations  WorkspaceInvitation[]
+  projects     Project[]
+  agents       AgentProfile[]
+  toolPolicies WorkspaceToolPolicy[]
+  auditEvents  AuditEvent[]
+}
+
+model WorkspaceMember {
+  workspaceId String
+  workspace   Workspace     @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  userId      String
+  user        User          @relation(fields: [userId], references: [id], onDelete: Cascade)
+  role        WorkspaceRole @default(member)
+  createdAt   DateTime      @default(now())
+  updatedAt   DateTime      @updatedAt
+
+  @@id([workspaceId, userId])
+  @@index([userId])
+}
+
+/// Only a hash of the invitation token is stored.
+model WorkspaceInvitation {
+  id          String        @id @default(cuid())
+  workspaceId String
+  workspace   Workspace     @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  email       String
+  role        WorkspaceRole
+  tokenHash   String        @unique
+  invitedById String
+  expiresAt   DateTime
+  acceptedAt  DateTime?
+  revokedAt   DateTime?
+  createdAt   DateTime      @default(now())
+
+  @@index([workspaceId, createdAt])
+}
+
+/// Workspace rules can only be stricter than the platform rules in ToolDefinition.
+model WorkspaceToolPolicy {
+  workspaceId     String
+  workspace       Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  toolName        String
+  blocked         Boolean   @default(false)
+  requireApproval Boolean   @default(false)
+  updatedAt       DateTime  @updatedAt
+
+  @@id([workspaceId, toolName])
+}
+
+/// workspaceId is null for platform-wide events.
+model AuditEvent {
+  id          String     @id @default(cuid())
+  workspaceId String?
+  workspace   Workspace? @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  actorUserId String
+  actorEmail  String
+  action      String
+  targetType  String
+  targetId    String
+  data        Json       @default("{}")
+  createdAt   DateTime   @default(now())
+
+  @@index([workspaceId, createdAt])
 }
 
 model Project {
@@ -66,18 +152,25 @@ model Project {
   config      Json       @default("{}")
   userId      String
   user        User       @relation(fields: [userId], references: [id], onDelete: Cascade)
+  workspaceId String
+  workspace   Workspace  @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
   tasks       Task[]
   runs        AgentRun[]
   createdAt   DateTime   @default(now())
   updatedAt   DateTime   @updatedAt
 
   @@index([userId])
+  @@index([workspaceId, updatedAt])
   @@index([createdAt])
 }
 
+/// workspaceId is null for built-in agents: visible to everyone, changed only by the platform admin.
+/// A partial unique index (see migration) keeps built-in names unique.
 model AgentProfile {
   id           String   @id @default(cuid())
-  name         String   @unique
+  workspaceId  String?
+  workspace    Workspace? @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  name         String
   description  String   @default("")
   systemPrompt String
   provider     String   @default("mock")
@@ -89,6 +182,8 @@ model AgentProfile {
   updatedAt    DateTime @updatedAt
   tasks        Task[]
   runs         AgentRun[]
+
+  @@unique([workspaceId, name])
 }
 
 model Task {
@@ -101,6 +196,8 @@ model Task {
   description String
   input       Json          @default("{}")
   status      RunStatus     @default(queued)
+  /// Runs use this user's saved connections. Null only for rows created before workspaces.
+  createdById String?
   createdAt   DateTime      @default(now())
   updatedAt   DateTime      @updatedAt
   runs        AgentRun[]
@@ -130,6 +227,14 @@ model AgentRun {
   maxTokens       Int             @default(200000)
   tokensUsed      Int             @default(0)
   finishReason    String?
+  createdById     String?
+  /// Set on the runs a team run starts for its steps.
+  parentRunId     String?
+  parentRun       AgentRun?       @relation("ChildRuns", fields: [parentRunId], references: [id], onDelete: Cascade)
+  childRuns       AgentRun[]      @relation("ChildRuns")
+  /// Held by the worker that is processing the run. Expires if that worker dies.
+  leaseOwner      String?
+  leaseExpiresAt  DateTime?
   queuedAt        DateTime        @default(now())
   startedAt       DateTime?
   finishedAt      DateTime?
@@ -141,6 +246,7 @@ model AgentRun {
 
   @@index([status])
   @@index([taskId])
+  @@index([parentRunId])
   @@index([projectId, createdAt])
   @@index([createdAt])
 }

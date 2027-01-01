@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 import { Prisma, type PrismaClient } from '@prisma/client';
 import {
   createProvider,
@@ -28,6 +29,8 @@ import { createWorkerGitHubAccess, WorkerGitHubTokenError } from './github.js';
 
 export const DEFAULT_RUN_MAX_STEPS = 20;
 export const DEFAULT_RUN_MAX_TOKENS = 200000;
+/** A crashed worker blocks its run for at most this long. */
+export const RUN_LEASE_MS = 60000;
 
 export interface RunPlan {
   assistantContent: string;
@@ -56,6 +59,14 @@ export class RetryableJobError extends Error {
   constructor(message: string, options?: { cause?: unknown }) {
     super(message, options);
     this.name = 'RetryableJobError';
+  }
+}
+
+/** Another worker is processing this run. Try again later without using up an attempt. */
+export class RunLeasedError extends Error {
+  constructor(runId: string) {
+    super(`Run ${runId} is being processed by another worker`);
+    this.name = 'RunLeasedError';
   }
 }
 
@@ -153,15 +164,54 @@ export class OrchestrationEngine {
       return { status: 'skipped', reason: 'run-already-finished' };
     }
 
+    const release = await this.acquireLease(run.id);
     this.currentRunId = run.id;
     try {
-      if (run.cancelRequested) {
-        return await this.finalizeCancelled(run, 'Cancellation requested before processing started.');
+      // The run may have changed between the first read and taking the lease.
+      const fresh = await this.prisma.agentRun.findUnique({
+        where: { id: run.id },
+        include: { task: true, agent: true, project: true },
+      });
+      if (!fresh || isTerminalRunStatus(fresh.status as RunStatus)) {
+        return { status: 'skipped', reason: 'run-already-finished' };
       }
-      return await this.runPlan(run, job);
+      if (fresh.cancelRequested) {
+        return await this.finalizeCancelled(fresh, 'Cancellation requested before processing started.');
+      }
+      return await this.runPlan(fresh, job);
     } finally {
       this.currentRunId = null;
+      await release();
     }
+  }
+
+  /** Lets one worker at a time process a run, and renews the claim while it works. */
+  private async acquireLease(runId: string): Promise<() => Promise<void>> {
+    const owner = randomUUID();
+    const expiry = () => new Date(Date.now() + RUN_LEASE_MS);
+    const claimed = await this.prisma.agentRun.updateMany({
+      where: { id: runId, OR: [{ leaseExpiresAt: null }, { leaseExpiresAt: { lt: new Date() } }] },
+      data: { leaseOwner: owner, leaseExpiresAt: expiry() },
+    });
+    if (claimed.count === 0) throw new RunLeasedError(runId);
+    const timer = setInterval(() => {
+      void this.prisma.agentRun
+        .updateMany({ where: { id: runId, leaseOwner: owner }, data: { leaseExpiresAt: expiry() } })
+        .catch((error: unknown) => {
+          this.logger?.warn('Could not renew run lease', { runId, error: String(error) });
+        });
+    }, RUN_LEASE_MS / 3);
+    return async () => {
+      clearInterval(timer);
+      await this.prisma.agentRun
+        .updateMany({ where: { id: runId, leaseOwner: owner }, data: { leaseOwner: null, leaseExpiresAt: null } })
+        .catch(() => undefined);
+    };
+  }
+
+  /** Credentials belong to the person who started the run, never to another workspace member. */
+  private credentialsUserId(run: RunWithTaskAndAgent): string {
+    return run.createdById ?? run.project.userId;
   }
 
   /** Marks a run as failed unless it is already in a terminal state. */
@@ -228,7 +278,7 @@ export class OrchestrationEngine {
       return { status: 'failed' };
     }
 
-    const effectiveTools = await this.loadEffectiveTools(agent.tools);
+    const effectiveTools = await this.loadEffectiveTools(agent.tools, run.project.workspaceId);
     const toolSpecs = [...effectiveTools.values()]
       .filter((entry) => entry.enabled)
       .map((entry) => ({
@@ -403,7 +453,7 @@ export class OrchestrationEngine {
         });
 
         if (existing) {
-          const outcome = await this.handleExistingExecution(run, call, existing, effectiveTools, githubAccess);
+          const outcome = await this.handleExistingExecution(run, attempt, call, existing, effectiveTools, githubAccess);
           if (outcome) return outcome;
         } else {
           const effective = effectiveTools.get(call.name);
@@ -445,7 +495,7 @@ export class OrchestrationEngine {
           });
           const result = await this.executeTool(run, call, created, effective.tool, githubAccess);
           if (result.status === 'failed') {
-            return await this.failFromToolResult(run, attempt, { ...result, status: 'failed' });
+            return await this.failFromToolResult(run, attempt, created.id, { ...result, status: 'failed' });
           }
         }
 
@@ -474,11 +524,19 @@ export class OrchestrationEngine {
   private async failFromToolResult(
     run: RunWithTaskAndAgent,
     attempt: number,
+    executionId: string,
     result: { status: 'failed'; error?: string; retryable?: boolean },
+    approved = false,
   ): Promise<JobOutcome> {
     const message = result.error ?? 'Tool failed.';
     if (result.retryable) {
       if (attempt + 1 < run.maxAttempts) {
+        // An approved call goes back to its approved state. Otherwise the failed record is detached from
+        // the call (and kept as history) so that the next attempt creates a new one.
+        await this.prisma.toolExecution.update({
+          where: { id: executionId },
+          data: approved ? { status: 'awaiting_approval', finishedAt: null } : { callId: null },
+        });
         await this.log(run.id, 'warn', `${message} The job will be retried.`, { attempt });
         throw new RetryableJobError(message);
       }
@@ -495,6 +553,7 @@ export class OrchestrationEngine {
    */
   private async handleExistingExecution(
     run: RunWithTaskAndAgent,
+    attempt: number,
     call: LlmToolCall,
     execution: ExecutionWithApproval,
     effectiveTools: Map<string, EffectiveTool>,
@@ -538,18 +597,15 @@ export class OrchestrationEngine {
         if (approval.status === 'cancelled') {
           return await this.finalizeCancelled(run, 'The approval for this tool action was cancelled.');
         }
-        const tool = effectiveTools.get(call.name)?.tool ?? defaultToolRegistry.get(call.name);
-        if (!tool) {
-          await this.failRun(run.id, run.taskId, `Tool "${call.name}" is no longer registered.`);
+        // Rules may have changed while the approval was waiting.
+        const effective = effectiveTools.get(call.name);
+        if (!effective?.enabled) {
+          await this.failRun(run.id, run.taskId, `Tool "${call.name}" was disabled before it could run.`);
           return { status: 'failed' };
         }
-        const result = await this.executeTool(run, call, execution, tool, githubAccess);
+        const result = await this.executeTool(run, call, execution, effective.tool, githubAccess);
         if (result.status === 'failed') {
-          if (result.retryable) {
-            throw new RetryableJobError(result.error ?? `Tool "${call.name}" failed.`);
-          }
-          await this.failRun(run.id, run.taskId, result.error ?? `Tool "${call.name}" failed.`);
-          return { status: 'failed' };
+          return await this.failFromToolResult(run, attempt, execution.id, { ...result, status: 'failed' }, true);
         }
         return null;
       }
@@ -572,11 +628,11 @@ export class OrchestrationEngine {
       return createProvider('mock', { env: this.env, fetchImpl });
     }
     const connection = await this.prisma.aiProviderConnection.findUnique({
-      where: { userId_provider: { userId: run.project.userId, provider: providerName } },
+      where: { userId_provider: { userId: this.credentialsUserId(run), provider: providerName } },
     });
     if (!connection) {
       throw new Error(
-        `PROVIDER_NOT_CONFIGURED: the task owner has no "${providerName}" AI connection. Add one in Settings.`,
+        `PROVIDER_NOT_CONFIGURED: the person who started this task has no "${providerName}" AI connection. Add one in Settings.`,
       );
     }
     let apiKey: string;
@@ -600,7 +656,7 @@ export class OrchestrationEngine {
   private async resolveGitHubAccess(run: RunWithTaskAndAgent): Promise<GitHubToolAccess | undefined> {
     const githubTools = ['github_list_files', 'github_read_file'];
     if (!run.agent.tools.some((name) => githubTools.includes(name))) return undefined;
-    const userId = run.project.userId;
+    const userId = this.credentialsUserId(run);
     const [connection, selection] = await Promise.all([
       this.prisma.gitHubConnection.findUnique({ where: { userId } }),
       this.prisma.gitHubRepoSelection.findUnique({ where: { userId } }),
@@ -610,7 +666,7 @@ export class OrchestrationEngine {
     try {
       return createWorkerGitHubAccess(
         { prisma: this.prisma, env: this.env, fetchImpl: this.fetchImpl },
-        run.project.userId,
+        userId,
         { installationId: connection.installationId },
         {
           repoId: selection.repoId,
@@ -631,10 +687,14 @@ export class OrchestrationEngine {
   // Tool handling
   // ---------------------------------------------------------------------------
 
-  private async loadEffectiveTools(toolNames: string[]): Promise<Map<string, EffectiveTool>> {
+  private async loadEffectiveTools(toolNames: string[], workspaceId: string): Promise<Map<string, EffectiveTool>> {
     const map = new Map<string, EffectiveTool>();
     if (toolNames.length === 0) return map;
-    const definitions = await this.prisma.toolDefinition.findMany({ where: { name: { in: toolNames } } });
+    const [definitions, policies] = await Promise.all([
+      this.prisma.toolDefinition.findMany({ where: { name: { in: toolNames } } }),
+      this.prisma.workspaceToolPolicy.findMany({ where: { workspaceId, toolName: { in: toolNames } } }),
+    ]);
+    const policyByName = new Map(policies.map((policy) => [policy.toolName, policy]));
     const byName = new Map(definitions.map((definition) => [definition.name, definition]));
     for (const name of toolNames) {
       const tool = defaultToolRegistry.get(name);
@@ -642,8 +702,10 @@ export class OrchestrationEngine {
       const definition = byName.get(name);
       map.set(name, {
         tool,
-        enabled: definition?.enabled ?? tool.enabled,
-        requiresApproval: definition?.requiresApproval ?? tool.requiresApproval,
+        // Workspace rules can only add restrictions to the platform rules.
+        enabled: (definition?.enabled ?? tool.enabled) && !policyByName.get(name)?.blocked,
+        requiresApproval:
+          (definition?.requiresApproval ?? tool.requiresApproval) || Boolean(policyByName.get(name)?.requireApproval),
       });
     }
     return map;

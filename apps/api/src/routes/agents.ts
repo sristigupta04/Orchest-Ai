@@ -6,6 +6,14 @@ import {
   updateAgentSchema,
 } from '@orchestai/shared';
 import { parseInput } from '../lib/parse.js';
+import type { SessionUser } from '../auth/token.js';
+import {
+  currentWorkspace,
+  recordAudit,
+  requirePlatformAdmin,
+  requireWorkspace,
+  visibleAgents,
+} from '../services/access.js';
 import { badRequest, conflict, notFound } from '../errors.js';
 
 function assertKnownTools(tools: string[]): void {
@@ -16,24 +24,38 @@ function assertKnownTools(tools: string[]): void {
 }
 
 export async function agentRoutes(app: FastifyInstance): Promise<void> {
-  app.get('/agents', { preHandler: app.authenticate }, async () => {
-    const agents = await app.prisma.agentProfile.findMany({ orderBy: { createdAt: 'asc' } });
+  /** Built-in agents are readable by everyone and writable only by the platform admin. */
+  async function findAgent(user: SessionUser, id: string, forWrite = false) {
+    const agent = await app.prisma.agentProfile.findUnique({ where: { id } });
+    if (!agent) throw notFound('Agent');
+    if (agent.workspaceId) {
+      await requireWorkspace(app, user.id, agent.workspaceId, forWrite ? 'agents.write' : 'workspace.read', 'Agent');
+    } else if (forWrite) {
+      requirePlatformAdmin(user);
+    }
+    return agent;
+  }
+
+  app.get('/agents', { preHandler: app.authenticate }, async (request) => {
+    const workspace = await currentWorkspace(app, request);
+    const agents = await app.prisma.agentProfile.findMany({ where: visibleAgents(workspace.id), orderBy: { createdAt: 'asc' } });
     return { agents };
   });
 
   app.get('/agents/:id', { preHandler: app.authenticate }, async (request) => {
     const { id } = parseInput(idParamSchema, request.params);
-    const agent = await app.prisma.agentProfile.findUnique({ where: { id } });
-    if (!agent) throw notFound('Agent');
+    const agent = await findAgent(request.user!, id);
     return { agent };
   });
 
   app.post('/agents', { preHandler: app.authenticate }, async (request, reply) => {
     const body = parseInput(createAgentSchema, request.body);
+    const workspace = await currentWorkspace(app, request, 'agents.write');
     assertKnownTools(body.tools);
     try {
       const agent = await app.prisma.agentProfile.create({
         data: {
+          workspaceId: workspace.id,
           name: body.name,
           description: body.description,
           systemPrompt: body.systemPrompt,
@@ -57,8 +79,7 @@ export async function agentRoutes(app: FastifyInstance): Promise<void> {
   app.patch('/agents/:id', { preHandler: app.authenticate }, async (request) => {
     const { id } = parseInput(idParamSchema, request.params);
     const body = parseInput(updateAgentSchema, request.body);
-    const existing = await app.prisma.agentProfile.findUnique({ where: { id } });
-    if (!existing) throw notFound('Agent');
+    await findAgent(request.user!, id, true);
     if (body.tools !== undefined) assertKnownTools(body.tools);
     const agent = await app.prisma.agentProfile.update({
       where: { id },
@@ -78,8 +99,7 @@ export async function agentRoutes(app: FastifyInstance): Promise<void> {
 
   app.delete('/agents/:id', { preHandler: app.authenticate }, async (request) => {
     const { id } = parseInput(idParamSchema, request.params);
-    const existing = await app.prisma.agentProfile.findUnique({ where: { id } });
-    if (!existing) throw notFound('Agent');
+    const existing = await findAgent(request.user!, id, true);
     const taskCount = await app.prisma.task.count({ where: { agentId: id } });
     if (taskCount > 0) {
       throw conflict(
@@ -88,6 +108,13 @@ export async function agentRoutes(app: FastifyInstance): Promise<void> {
       );
     }
     await app.prisma.agentProfile.delete({ where: { id } });
+    await recordAudit(app.prisma, request.user!, {
+      workspaceId: existing.workspaceId,
+      action: 'agent.deleted',
+      targetType: 'agent',
+      targetId: id,
+      data: { name: existing.name },
+    });
     return { deleted: true, id };
   });
 }

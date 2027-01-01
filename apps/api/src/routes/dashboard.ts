@@ -1,12 +1,13 @@
 import type { FastifyInstance } from 'fastify';
+import { currentWorkspace, visibleAgents } from '../services/access.js';
 import { runSummaryInclude, shapeRun } from '../serializers.js';
 
 export async function dashboardRoutes(app: FastifyInstance): Promise<void> {
   app.get('/dashboard/stats', { preHandler: app.authenticate }, async (request) => {
-    const userId = request.user!.id;
-    const projects = await app.prisma.project.findMany({ where: { userId }, select: { id: true } });
+    const workspace = await currentWorkspace(app, request);
+    const projects = await app.prisma.project.findMany({ where: { workspaceId: workspace.id }, select: { id: true } });
     const projectIds = projects.map((project) => project.id);
-    const inProjects = { projectId: { in: projectIds } };
+    const inProjects = { projectId: { in: projectIds }, parentRunId: null };
 
     const [
       totalRuns,
@@ -32,7 +33,7 @@ export async function dashboardRoutes(app: FastifyInstance): Promise<void> {
       app.prisma.approvalRequest.count({
         where: { status: 'pending', run: { projectId: { in: projectIds } } },
       }),
-      app.prisma.agentProfile.count(),
+      app.prisma.agentProfile.count({ where: visibleAgents(workspace.id) }),
       app.prisma.agentRun.findMany({
         where: inProjects,
         orderBy: { createdAt: 'desc' },
