@@ -18,6 +18,8 @@ export interface ApiConfig {
   host: string;
   port: number;
   webOrigins: string[];
+  /** Address of the web app, used when another service sends people back. */
+  webUrl: string;
   databaseUrl: string;
   authSecret: string;
   tokenTtlSeconds: number;
@@ -60,6 +62,7 @@ export function loadConfig(env: Record<string, string | undefined> = process.env
       .split(',')
       .map((origin) => origin.trim())
       .filter(Boolean),
+    webUrl: (env.WEB_URL?.trim() || 'http://127.0.0.1:3000').replace(/\/+$/, ''),
     databaseUrl: requiredEnv('DATABASE_URL', env),
     authSecret: requiredEnv('AUTH_SECRET', env),
     tokenTtlSeconds: intEnv('AUTH_TOKEN_TTL_SECONDS', 86400, env),

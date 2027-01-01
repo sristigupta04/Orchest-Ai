@@ -58,6 +58,8 @@ model User {
   repoSelections     GitHubRepoSelection[]
   githubOAuthStates  GitHubOAuthState[]
   memberships        WorkspaceMember[]
+  mcpServers         McpServer[]
+  signIns            IntegrationSignIn[]
 }
 
 /// One row per model call, including failed calls.
@@ -175,6 +177,8 @@ model Workspace {
   projects     Project[]
   agents       AgentProfile[]
   skills       Skill[]
+  mcpServers   McpServer[]
+  plugins      PluginInstallation[]
   toolPolicies WorkspaceToolPolicy[]
   auditEvents  AuditEvent[]
   usage        UsageRecord[]
@@ -407,6 +411,101 @@ model AgentRun {
   @@index([parentRunId])
   @@index([projectId, createdAt])
   @@index([createdAt])
+}
+
+/// A connection to a Model Context Protocol server. userId is set on personal connections: only runs
+/// started by that person can use them.
+model McpServer {
+  id               String    @id @default(cuid())
+  workspaceId      String
+  workspace        Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  userId           String?
+  user             User?     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  name             String
+  /// Part of every tool name of this server, so it never changes.
+  slug             String
+  /// "http" or "local". Local servers are programs that the operator allows.
+  transport        String
+  url              String?
+  localKey         String?
+  /// "none", "header" or "oauth".
+  auth             String    @default("none")
+  /// Encrypted JSON: request headers, or the OAuth client and tokens.
+  secretCiphertext String?
+  enabled          Boolean   @default(true)
+  /// Facts from real exchanges with the server. Null until each one has happened.
+  authenticatedAt  DateTime?
+  connectedAt      DateTime?
+  testedAt         DateTime?
+  lastCheckedAt    DateTime?
+  lastError        String?
+  serverVersion    String    @default("")
+  resources        Json      @default("[]")
+  tools            McpTool[]
+  createdById      String
+  createdAt        DateTime  @default(now())
+  updatedAt        DateTime  @updatedAt
+
+  @@unique([workspaceId, slug])
+  @@index([userId])
+}
+
+model McpTool {
+  id             String    @id @default(cuid())
+  serverId       String
+  server         McpServer @relation(fields: [serverId], references: [id], onDelete: Cascade)
+  name           String
+  /// Name inside OrchestAI, unique in the workspace because of the server slug.
+  toolName       String
+  description    String
+  inputSchema    Json
+  version        String
+  /// What the server says about itself.
+  claimsReadOnly Boolean   @default(false)
+  /// What an admin decided. Goes back to false when the server changes the tool.
+  readOnly       Boolean   @default(false)
+  available      Boolean   @default(true)
+  createdAt      DateTime  @default(now())
+  updatedAt      DateTime  @updatedAt
+
+  @@unique([serverId, name])
+  @@index([toolName])
+}
+
+model PluginInstallation {
+  id               String    @id @default(cuid())
+  workspaceId      String
+  workspace        Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  pluginId         String
+  /// Version whose permissions this workspace accepted.
+  version          String
+  enabled          Boolean   @default(true)
+  secretCiphertext String?
+  /// Name of the account, returned by the service itself at the last successful check.
+  account          String?
+  lastCheckedAt    DateTime?
+  lastError        String?
+  installedByEmail String
+  createdAt        DateTime  @default(now())
+  updatedAt        DateTime  @updatedAt
+
+  @@unique([workspaceId, pluginId])
+}
+
+/// A sign-in that was started at another service and has not come back yet.
+model IntegrationSignIn {
+  id                 String   @id @default(cuid())
+  stateHash          String   @unique
+  userId             String
+  user               User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  workspaceId        String
+  kind               String
+  targetId           String
+  verifierCiphertext String
+  expiresAt          DateTime
+  createdAt          DateTime @default(now())
+
+  @@index([expiresAt])
 }
 
 model ToolDefinition {

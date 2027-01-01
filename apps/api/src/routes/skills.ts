@@ -4,7 +4,6 @@ import { z } from 'zod';
 import {
   createSkillSchema,
   createSkillVersionSchema,
-  defaultToolRegistry,
   formatSkillFile,
   idParamSchema,
   importSkillSchema,
@@ -17,7 +16,8 @@ import type { SessionUser } from '../auth/token.js';
 import { badRequest, conflict, forbidden, notFound } from '../errors.js';
 import { parseInput } from '../lib/parse.js';
 import { currentWorkspace, recordAudit, requireWorkspace } from '../services/access.js';
-import { assertKnownTools, visibleSkills } from '../services/skills.js';
+import { visibleSkills } from '../services/skills.js';
+import { assertKnownTools, toolCatalog } from '../services/tools.js';
 
 const exportQuery = z.object({ version: z.coerce.number().int().min(1).optional() });
 
@@ -108,7 +108,7 @@ export async function skillRoutes(app: FastifyInstance): Promise<void> {
   app.post('/skills', auth, async (request, reply) => {
     const { name, visibility, enabled, ...content } = parseInput(createSkillSchema, request.body);
     const workspace = await currentWorkspace(app, request, 'agents.write');
-    assertKnownTools(content.tools);
+    await assertKnownTools(app, content.tools, { workspaceId: workspace.id, userId: request.user!.id });
     return reply.code(201).send({ skill: await create(request.user!, workspace.id, { name, visibility, enabled }, content) });
   });
 
@@ -116,7 +116,7 @@ export async function skillRoutes(app: FastifyInstance): Promise<void> {
   app.post('/skills/import', auth, async (request, reply) => {
     const body = parseInput(importSkillSchema, request.body);
     const workspace = await currentWorkspace(app, request, 'agents.write');
-    const parsed = parseSkillFile(body.content, defaultToolRegistry.names());
+    const parsed = parseSkillFile(body.content, [...(await toolCatalog(app, workspace.id, request.user!.id)).keys()]);
     if (!parsed.ok) throw badRequest('INVALID_SKILL_FILE', parsed.problems.join(' '), parsed.problems);
     const skill = await create(
       request.user!,
@@ -132,7 +132,7 @@ export async function skillRoutes(app: FastifyInstance): Promise<void> {
     const { baseVersion, ...content } = parseInput(createSkillVersionSchema, request.body);
     const user = request.user!;
     const skill = await findSkill(user, id, 'agents.write');
-    assertKnownTools(content.tools);
+    await assertKnownTools(app, content.tools, { workspaceId: skill.workspaceId, userId: user.id });
     await app.prisma.$transaction(async (tx) => {
       const { count } = await tx.skill.updateMany({
         where: { id, currentVersion: baseVersion },

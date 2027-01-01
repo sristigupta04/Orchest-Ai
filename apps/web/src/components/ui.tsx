@@ -1,6 +1,19 @@
 'use client';
 
-import { useEffect, type ButtonHTMLAttributes, type InputHTMLAttributes, type ReactNode, type SelectHTMLAttributes, type TextareaHTMLAttributes } from 'react';
+import Link from 'next/link';
+import {
+  cloneElement,
+  isValidElement,
+  useEffect,
+  useId,
+  useRef,
+  type ButtonHTMLAttributes,
+  type HTMLAttributes,
+  type InputHTMLAttributes,
+  type ReactNode,
+  type SelectHTMLAttributes,
+  type TextareaHTMLAttributes,
+} from 'react';
 
 export function cx(...parts: Array<string | false | null | undefined>): string {
   return parts.filter(Boolean).join(' ');
@@ -154,9 +167,9 @@ export function StatCard({
   );
   if (href) {
     return (
-      <a href={href} className="block h-full rounded-xl focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ocean-500">
+      <Link href={href} className="block h-full rounded-xl focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ocean-500">
         {inner}
-      </a>
+      </Link>
     );
   }
   return inner;
@@ -167,7 +180,7 @@ export function StatCard({
 // ---------------------------------------------------------------------------
 
 const CONTROL_BASE =
-  'block w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 placeholder:text-slate-400 shadow-sm transition-colors focus:border-ocean-500 focus:outline-none focus:ring-2 focus:ring-ocean-500/20 disabled:cursor-not-allowed disabled:bg-slate-50 disabled:text-slate-500';
+  'block w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 placeholder:text-slate-500 shadow-sm transition-colors focus:border-ocean-500 focus:outline-none focus:ring-2 focus:ring-ocean-500/20 disabled:cursor-not-allowed disabled:bg-slate-50 disabled:text-slate-500';
 
 export function Input({ className, ...props }: InputHTMLAttributes<HTMLInputElement>) {
   return <input className={cx(CONTROL_BASE, className)} {...props} />;
@@ -200,14 +213,24 @@ export function Field({
   children: ReactNode;
   className?: string;
 }) {
+  const noteId = useId();
+  const note = error || hint;
+  // Screen readers read the hint or the error together with the field.
+  const control =
+    note && isValidElement<HTMLAttributes<HTMLElement>>(children)
+      ? cloneElement(children, { 'aria-describedby': noteId, ...(error ? { 'aria-invalid': true } : {}) })
+      : children;
   return (
     <div className={cx('space-y-1.5', className)}>
       <label htmlFor={htmlFor} className="block text-sm font-medium text-slate-700">
         {label}
       </label>
-      {children}
-      {hint && !error && <p className="text-xs text-slate-500">{hint}</p>}
-      {error && <p className="text-xs font-medium text-rose-600">{error}</p>}
+      {control}
+      {note && (
+        <p id={noteId} role={error ? 'alert' : undefined} className={cx('text-xs', error ? 'font-medium text-rose-700' : 'text-slate-500')}>
+          {note}
+        </p>
+      )}
     </div>
   );
 }
@@ -286,35 +309,51 @@ export function Modal({
   footer?: ReactNode;
   size?: 'md' | 'lg';
 }) {
+  const ref = useRef<HTMLDialogElement>(null);
+  const titleId = useId();
+  const closeRef = useRef(onClose);
+  closeRef.current = onClose;
+
+  // The browser keeps the focus inside, blocks the page behind it, and gives the focus back at the end.
   useEffect(() => {
-    if (!open) return;
-    const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') onClose();
+    const dialog = ref.current;
+    if (!open || !dialog) return;
+    const opener = document.activeElement;
+    dialog.showModal();
+    return () => {
+      dialog.close();
+      if (opener instanceof HTMLElement && opener.isConnected) opener.focus();
     };
-    document.addEventListener('keydown', onKeyDown);
-    return () => document.removeEventListener('keydown', onKeyDown);
-  }, [open, onClose]);
+  }, [open]);
 
   if (!open) return null;
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-4" role="dialog" aria-modal="true" aria-label={title}>
-      <div className="absolute inset-0 bg-slate-900/40 backdrop-blur-sm" onClick={onClose} aria-hidden="true" />
-      <div
-        className={cx(
-          'relative flex max-h-[90vh] w-full flex-col rounded-2xl border border-slate-200 bg-white shadow-xl',
-          size === 'lg' ? 'max-w-2xl' : 'max-w-lg',
-        )}
-      >
+    <dialog
+      ref={ref}
+      aria-labelledby={titleId}
+      onCancel={(event) => {
+        event.preventDefault();
+        closeRef.current();
+      }}
+      onMouseDown={(event) => {
+        if (event.target === event.currentTarget) closeRef.current();
+      }}
+      className={cx(
+        'm-auto w-[calc(100%-2rem)] rounded-2xl border border-slate-200 bg-white p-0 text-left text-slate-900 shadow-xl backdrop:bg-slate-900/40',
+        size === 'lg' ? 'max-w-2xl' : 'max-w-lg',
+      )}
+    >
+      <div className="flex max-h-[90vh] flex-col">
         <div className="flex items-start justify-between gap-4 border-b border-slate-100 px-6 py-4">
           <div className="min-w-0">
-            <h2 className="text-base font-semibold text-slate-900">{title}</h2>
+            <h2 id={titleId} className="text-base font-semibold text-slate-900">{title}</h2>
             {description && <p className="mt-0.5 text-sm text-slate-500">{description}</p>}
           </div>
           <button
             type="button"
             onClick={onClose}
-            className="rounded-lg p-1 text-slate-400 transition-colors hover:bg-slate-100 hover:text-slate-600"
+            className="rounded-lg p-1 text-slate-500 transition-colors hover:bg-slate-100 hover:text-slate-600"
             aria-label="Close dialog"
           >
             <svg viewBox="0 0 20 20" fill="currentColor" className="h-5 w-5" aria-hidden="true">
@@ -325,7 +364,7 @@ export function Modal({
         <div className="overflow-y-auto px-6 py-5">{children}</div>
         {footer && <div className="flex items-center justify-end gap-2 border-t border-slate-100 px-6 py-4">{footer}</div>}
       </div>
-    </div>
+    </dialog>
   );
 }
 
@@ -380,6 +419,8 @@ export function JsonBlock({ value, className }: { value: unknown; className?: st
   }
   return (
     <pre
+      // Keyboard users need the focus to scroll it.
+      tabIndex={0}
       className={cx(
         'max-h-72 overflow-auto rounded-lg border border-slate-200 bg-slate-50 p-3 text-xs leading-relaxed text-slate-700 scrollbar-thin',
         className,

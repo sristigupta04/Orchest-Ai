@@ -274,7 +274,7 @@ export default function ProjectDetailPage() {
                       <tr key={task.id} className="hover:bg-slate-50">
                         <td className="px-5 py-3">
                           <p className="font-medium text-slate-800">{task.title}</p>
-                          <p className="line-clamp-1 text-xs text-slate-400">{task.description}</p>
+                          <p className="line-clamp-1 text-xs text-slate-500">{task.description}</p>
                         </td>
                         <td className="px-5 py-3 text-slate-600">{task.agentName ?? '—'}</td>
                         <td className="px-5 py-3">
@@ -292,7 +292,7 @@ export default function ProjectDetailPage() {
                               View run →
                             </Link>
                           ) : (
-                            <span className="text-xs text-slate-400">No run</span>
+                            <span className="text-xs text-slate-500">No run</span>
                           )}
                         </td>
                       </tr>

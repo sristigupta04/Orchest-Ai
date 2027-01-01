@@ -163,7 +163,7 @@ export default function DashboardPage() {
                             <Link href={`/runs/${run.id}`} className="font-medium text-slate-800 hover:text-ocean-700">
                               {run.taskTitle ?? run.taskId}
                             </Link>
-                            <p className="text-xs text-slate-400">{run.agentName ?? 'Agent'}</p>
+                            <p className="text-xs text-slate-500">{run.agentName ?? 'Agent'}</p>
                           </td>
                           <td className="px-5 py-3 text-slate-600">{run.projectName ?? '—'}</td>
                           <td className="px-5 py-3">
@@ -190,7 +190,7 @@ export default function DashboardPage() {
                     <li key={entry.id} className="px-5 py-3">
                       <div className="flex items-center justify-between gap-2">
                         <StatusBadge status={entry.level} withDot={false} />
-                        <span className="text-xs text-slate-400" title={formatDate(entry.createdAt)}>
+                        <span className="text-xs text-slate-500" title={formatDate(entry.createdAt)}>
                           {relativeTime(entry.createdAt)}
                         </span>
                       </div>

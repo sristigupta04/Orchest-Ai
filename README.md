@@ -2,7 +2,7 @@
 
 AI agent orchestration platform. Run one agent or a team of agents, and approve plans and sensitive actions before they happen.
 
-**Status:** phases 1 to 8 of the [V2 plan](docs/V2_IMPLEMENTATION_PLAN.md) are built. Cloudflare Workers AI is tested with real models. Web search is tested too. Other AI providers and GitHub are not tested live yet. See [what works and what does not](docs/IMPLEMENTATION_STATUS.md).
+**Status:** phases 1 to 10 of the [V2 plan](docs/V2_IMPLEMENTATION_PLAN.md) are built. Cloudflare Workers AI is tested with real models. Web search is tested too. Other AI providers and GitHub are not tested live yet. See [what works and what does not](docs/IMPLEMENTATION_STATUS.md).
 
 You create a project, give it a task, and an agent run starts. The worker picks the job from RabbitMQ, calls the configured LLM provider, and pauses the run whenever the agent wants to use a tool that needs human permission (for example `web_search`). A reviewer approves or rejects the action in the approval inbox. A rejected action never runs.
 
@@ -18,6 +18,7 @@ You create a project, give it a task, and an agent run starts. The worker picks 
 - **Team runs:** a lead agent makes a plan, a person approves it, steps run in parallel, and the lead combines the results.
 - **Workspaces:** five roles, invitation links, tool rules and an audit trail.
 - **Skills:** write instructions once and give them to several agents. They use the open `SKILL.md` format. See [examples/skills](examples/skills/check-sources/SKILL.md).
+- **MCP and plugins:** connect MCP servers, Slack, Discord, Notion and Google Workspace. See [docs/INTEGRATIONS.md](docs/INTEGRATIONS.md) for what was tested with real services.
 - **Tool registry:** `web_search` through Tavily. Requires human approval. If `TAVILY_API_KEY` is missing, the UI shows "not configured" and the tool fails with `TOOL_NOT_CONFIGURED`; it never invents results.
 - **Security:** see [docs/SECURITY.md](docs/SECURITY.md).
 
@@ -142,6 +143,7 @@ Integration tests use `TEST_DATABASE_URL` (database `orchestai_test`) and apply 
 - [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) — components, run lifecycle, queue design, safety invariants
 - [docs/LOCAL_DEVELOPMENT.md](docs/LOCAL_DEVELOPMENT.md) — environment, commands, troubleshooting
 - [docs/API.md](docs/API.md) — REST API reference
+- [docs/INTEGRATIONS.md](docs/INTEGRATIONS.md) — MCP servers and plugins
 - [docs/SECURITY.md](docs/SECURITY.md) — access rules, secrets, known gaps
 - [docs/IMPLEMENTATION_STATUS.md](docs/IMPLEMENTATION_STATUS.md) — what is done, tested and missing
 - [docs/V2_IMPLEMENTATION_PLAN.md](docs/V2_IMPLEMENTATION_PLAN.md) — roadmap

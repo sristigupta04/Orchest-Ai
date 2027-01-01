@@ -132,3 +132,60 @@ export interface AuthResponse {
   token: string;
   user: UserDto;
 }
+
+export interface McpToolDto {
+  id: string;
+  name: string;
+  toolName: string;
+  description: string;
+  inputSchema: Record<string, unknown>;
+  version: string;
+  claimsReadOnly: boolean;
+  readOnly: boolean;
+  available: boolean;
+}
+
+export interface McpServerDto {
+  id: string;
+  userId: string | null;
+  name: string;
+  slug: string;
+  transport: 'http' | 'local';
+  url: string | null;
+  localKey: string | null;
+  auth: 'none' | 'header' | 'oauth';
+  hasSecret: boolean;
+  enabled: boolean;
+  authenticatedAt: string | null;
+  connectedAt: string | null;
+  testedAt: string | null;
+  lastCheckedAt: string | null;
+  lastError: string | null;
+  serverVersion: string;
+  resources: Array<{ uri: string; name: string; description: string }>;
+  tools: McpToolDto[];
+}
+
+export interface PluginDto {
+  id: string;
+  name: string;
+  version: string;
+  description: string;
+  category: string;
+  website: string;
+  setup: string[];
+  fields: Array<{ key: string; label: string; hint: string | null; secret: boolean }>;
+  signIn: boolean;
+  redirectUrl: string | null;
+  missingConfig: string[];
+  tools: Array<{ name: string; access: 'read' | 'write'; description: string; permissions: string[] }>;
+  installation: {
+    version: string;
+    enabled: boolean;
+    account: string | null;
+    lastCheckedAt: string | null;
+    lastError: string | null;
+    needsUpdate: boolean;
+  } | null;
+  history: Array<{ id: string; runId: string; toolName: string; status: string; errorCode: string | null; createdAt: string }>;
+}

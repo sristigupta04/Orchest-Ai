@@ -345,7 +345,7 @@ export default function RunDetailPage() {
                       <StatusBadge status={approval.status} />
                     </div>
                     <p className="mt-1 text-sm text-slate-600">{approval.reason}</p>
-                    <p className="mt-1 text-xs text-slate-400">
+                    <p className="mt-1 text-xs text-slate-500">
                       Requested {formatDate(approval.createdAt)}
                       {approval.decidedAt
                         ? ` · decided ${formatDate(approval.decidedAt)}`
@@ -391,7 +391,7 @@ export default function RunDetailPage() {
                     <span className="font-mono text-sm font-semibold text-slate-900">{execution.toolName}</span>
                     <StatusBadge status={execution.status} />
                   </div>
-                  <p className="mt-1 font-mono text-[11px] text-slate-400">{execution.id}</p>
+                  <p className="mt-1 font-mono text-[11px] text-slate-500">{execution.id}</p>
                   <div className="mt-3 grid grid-cols-1 gap-3 sm:grid-cols-2">
                     <div>
                       <p className="text-xs uppercase tracking-wide text-slate-500">Input</p>
@@ -406,11 +406,11 @@ export default function RunDetailPage() {
                           {execution.error}
                         </p>
                       ) : (
-                        <p className="mt-1 text-xs text-slate-400">No result recorded.</p>
+                        <p className="mt-1 text-xs text-slate-500">No result recorded.</p>
                       )}
                     </div>
                   </div>
-                  <p className="mt-2 text-xs text-slate-400">
+                  <p className="mt-2 text-xs text-slate-500">
                     Started {execution.startedAt ? formatDate(execution.startedAt) : '—'} · Finished{' '}
                     {execution.finishedAt ? formatDate(execution.finishedAt) : '—'}
                   </p>
@@ -432,16 +432,16 @@ export default function RunDetailPage() {
               {run.logs.map((log) => (
                 <li key={log.id} className="px-5 py-2.5">
                   <div className="flex items-center gap-2">
-                    <span className="font-mono text-[11px] text-slate-400" title={formatDate(log.createdAt)}>
+                    <span className="font-mono text-[11px] text-slate-500" title={formatDate(log.createdAt)}>
                       {formatTime(log.createdAt)}
                     </span>
                     <StatusBadge status={log.level} withDot={false} />
-                    <span className="text-[11px] text-slate-400">{relativeTime(log.createdAt)}</span>
+                    <span className="text-[11px] text-slate-500">{relativeTime(log.createdAt)}</span>
                   </div>
                   <p className="mt-1 break-words text-sm leading-snug text-slate-700">{log.message}</p>
                   {log.data !== null && log.data !== undefined && (
                     <details className="mt-1">
-                      <summary className="cursor-pointer text-[11px] font-medium text-slate-400 hover:text-slate-600">
+                      <summary className="cursor-pointer text-[11px] font-medium text-slate-500 hover:text-slate-600">
                         Details
                       </summary>
                       <JsonBlock value={log.data} className="mt-1 max-h-40" />

@@ -1,8 +1,12 @@
 # Changelog
 
-## Unreleased (V2, phases 1 to 8)
+## Unreleased (V2, phases 1 to 10)
 
 ### Added
+- MCP servers: remote with or without sign-in, and local programs that the operator allows. Agents can use their tools.
+- Plugins for Slack, Discord, Notion and Google Workspace. They are not tested with real accounts yet.
+- Hourly checks of all connections.
+- "Try" runs one integration tool by hand.
 - Skills: reusable instructions with versions, tool needs, test runs, and import and export as `SKILL.md`.
 - Tool gateway: one checkpoint for every tool call, with input and result checks, limits per hour, timeouts and a list of recent calls.
 - Web search for recent news, with publication dates.
@@ -16,6 +20,8 @@
 - Run leases and a recovery sweep for team runs.
 
 ### Changed
+- The menu is grouped. "Dashboard" is now "Overview".
+- Dialogs keep the keyboard focus inside and give it back when they close. Form hints and errors are linked to their fields.
 - Tools have limits per workspace and hour: 30 for web search, 300 for each GitHub tool.
 - V1 agents are now built-in agents. Only the platform admin can edit them. Anyone who can create agents can copy them.
 - `PATCH /tools/:name` needs the platform admin.

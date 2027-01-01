@@ -28,7 +28,7 @@ export function ModelChoices({
     <div className="space-y-2">
       {choices.map((choice, index) => (
         <div key={index} className="flex flex-wrap items-center gap-2 sm:flex-nowrap">
-          <span className="w-5 shrink-0 text-right text-xs text-slate-400">{index + 1}.</span>
+          <span className="w-5 shrink-0 text-right text-xs text-slate-500">{index + 1}.</span>
           <Select
             aria-label={`Provider ${index + 1}`}
             value={choice.provider}

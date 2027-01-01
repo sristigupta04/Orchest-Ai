@@ -77,6 +77,8 @@ export interface ToolInfoDto {
   version: string;
   owner: string;
   access: ToolAccess;
+  /** Null for built-in tools. Personal tools work only in runs started by their owner. */
+  source: { kind: 'plugin' | 'mcp'; name: string; personal: boolean } | null;
   timeoutMs: number;
   /** Calls allowed per hour in this workspace, and calls started in the last hour. */
   maxPerHour: number;

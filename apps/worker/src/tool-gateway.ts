@@ -11,6 +11,7 @@ import {
   type OrchestTool,
   type ToolRegistry,
 } from '@orchestai/shared';
+import { integrationTools, type IntegrationContext } from '@orchestai/shared/node';
 import { credentialsUserId, type RunWithTaskAndAgent } from './gateway.js';
 
 const RATE_WINDOW_MS = 60 * 60 * 1000;
@@ -37,6 +38,8 @@ export interface ToolCallResult {
 interface ToolGatewayDeps {
   prisma: PrismaClient;
   registry: ToolRegistry;
+  /** Connections to plugins and MCP servers. */
+  integrations: IntegrationContext;
   env: Record<string, string | undefined>;
   fetchImpl?: typeof fetch;
   log: (runId: string, level: LogLevel, message: string, data?: unknown) => Promise<void>;
@@ -60,7 +63,7 @@ export class ToolGateway {
   async offered(run: RunWithTaskAndAgent): Promise<OrchestTool[]> {
     const tools = await Promise.all(
       run.agent.tools.map(async (name) => {
-        const tool = this.deps.registry.get(name);
+        const tool = await this.find(run, name);
         return tool && (await this.rules(tool, run)).enabled ? tool : null;
       }),
     );
@@ -69,7 +72,7 @@ export class ToolGateway {
 
   /** Decides whether this call is allowed. Throws a ToolError with the reason when it is not. */
   async check(run: RunWithTaskAndAgent, toolName: string, rawInput: unknown, approvedVersion?: string | null): Promise<AllowedCall> {
-    const { prisma, registry } = this.deps;
+    const { prisma } = this.deps;
     const userId = credentialsUserId(run);
     const [agent, member] = await Promise.all([
       prisma.agentProfile.findUnique({ where: { id: run.agentId }, select: { tools: true } }),
@@ -79,7 +82,7 @@ export class ToolGateway {
       }),
     ]);
 
-    const tool = registry.get(toolName);
+    const tool = await this.find(run, toolName);
     if (!tool || !agent?.tools.includes(toolName)) {
       throw new ToolError('TOOL_NOT_ALLOWED', `Tool "${toolName}" is not available to agent "${run.agent.name}".`);
     }
@@ -180,7 +183,7 @@ export class ToolGateway {
   ): Promise<void> {
     const actorUserId = credentialsUserId(run);
     const user = await this.deps.prisma.user.findUnique({ where: { id: actorUserId }, select: { email: true } });
-    const tool = this.deps.registry.get(toolName);
+    const tool = await this.find(run, toolName);
     await this.deps.prisma.auditEvent.create({
       data: {
         workspaceId: run.project.workspaceId,
@@ -192,6 +195,14 @@ export class ToolGateway {
         data: toJson({ runId: run.id, agent: run.agent.name, version: tool?.version, access: tool?.access, ...data }),
       },
     });
+  }
+
+  /** Built-in tools first, then the connections of the workspace and of the person who started the run. */
+  private async find(run: RunWithTaskAndAgent, name: string): Promise<OrchestTool | undefined> {
+    const builtIn = this.deps.registry.get(name);
+    if (builtIn) return builtIn;
+    const [extra] = await integrationTools(this.deps.integrations, run.project.workspaceId, credentialsUserId(run), name);
+    return extra?.tool;
   }
 
   private async rules(tool: OrchestTool, run: RunWithTaskAndAgent): Promise<EffectiveToolRules> {

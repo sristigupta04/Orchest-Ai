@@ -1,13 +1,5 @@
 import type { Prisma, PrismaClient } from '@prisma/client';
-import { defaultToolRegistry } from '@orchestai/shared';
 import { badRequest, notFound } from '../errors.js';
-
-export function assertKnownTools(tools: string[]): void {
-  const unknown = tools.filter((name) => !defaultToolRegistry.has(name));
-  if (unknown.length > 0) {
-    throw badRequest('UNKNOWN_TOOL', `Unknown tool(s): ${unknown.join(', ')}`);
-  }
-}
 
 /** Shared skills of the workspace, plus the person's own private ones. */
 export function visibleSkills(workspaceId: string, userId: string): Prisma.SkillWhereInput {

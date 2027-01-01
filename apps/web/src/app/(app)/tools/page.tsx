@@ -234,7 +234,7 @@ export default function ToolsPage() {
                     <p className="text-xs uppercase tracking-wide text-slate-500">Permissions</p>
                     <div className="mt-1 flex flex-wrap gap-1.5">
                       {tool.permissions.length === 0 ? (
-                        <span className="text-xs text-slate-400">None</span>
+                        <span className="text-xs text-slate-500">None</span>
                       ) : (
                         tool.permissions.map((permission) => (
                           <span

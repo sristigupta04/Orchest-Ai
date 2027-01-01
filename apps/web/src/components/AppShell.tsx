@@ -22,20 +22,47 @@ function Icon({ path }: { path: string }) {
   );
 }
 
-const NAV_ITEMS: NavItem[] = [
-  { href: '/dashboard', label: 'Dashboard', icon: <Icon path="M4 13h6V4H4v9Zm10 7h6V11h-6v9ZM4 20h6v-4H4v4ZM14 8h6V4h-6v4Z" /> },
-  { href: '/projects', label: 'Projects', icon: <Icon path="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V7Z" /> },
-  { href: '/agents', label: 'Agents', icon: <Icon path="M12 3v3m-6 3h12a2 2 0 0 1 2 2v7a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2v-7a2 2 0 0 1 2-2Zm4 5h.01M14 13h.01M9 17h6" /> },
-  { href: '/skills', label: 'Skills', icon: <Icon path="M4 5a2 2 0 0 1 2-2h13v15H6a2 2 0 0 0-2 2V5Zm0 15a2 2 0 0 0 2 2h13v-4M8 7h7M8 11h5" /> },
-  { href: '/tasks/new', label: 'New task', icon: <Icon path="M12 5v14M5 12h14" /> },
-  { href: '/runs', label: 'Agent runs', icon: <Icon path="M3 12h4l2.5-7 5 14 2.5-7h4" /> },
-  { href: '/approvals', label: 'Approvals', icon: <Icon path="M9 12l2 2 4-4m6 2a9 9 0 1 1-18 0 9 9 0 0 1 18 0Z" /> },
-  { href: '/tools', label: 'Tool registry', icon: <Icon path="M14.7 6.3a4 4 0 0 0-5.4 5.4L4 17l3 3 5.3-5.3a4 4 0 0 0 5.4-5.4l-2.5 2.5-2.4-.6-.6-2.4 2.5-2.5Z" /> },
-  { href: '/models', label: 'Models', icon: <Icon path="M12 3l8 4.5v9L12 21l-8-4.5v-9L12 3Zm0 9l8-4.5M12 12v9M12 12L4 7.5" /> },
-  { href: '/usage', label: 'Usage', icon: <Icon path="M5 20V10m7 10V4m7 16v-7" /> },
-  { href: '/workspace', label: 'Workspace', icon: <Icon path="M16 20v-1.5a3.5 3.5 0 0 0-3.5-3.5h-5A3.5 3.5 0 0 0 4 18.5V20m6-9a3.5 3.5 0 1 0 0-7 3.5 3.5 0 0 0 0 7Zm10 9v-1.5a3.5 3.5 0 0 0-2.5-3.4M15 4.2a3.5 3.5 0 0 1 0 6.6" /> },
-  { href: '/settings', label: 'Settings', icon: <Icon path="M12 15a3 3 0 1 0 0-6 3 3 0 0 0 0 6Zm8-3a8 8 0 0 1-.1 1.2l2 1.5-2 3.4-2.3-.9a8 8 0 0 1-2.1 1.2L15 21h-4l-.5-2.6a8 8 0 0 1-2.1-1.2l-2.3.9-2-3.4 2-1.5A8 8 0 0 1 6 12a8 8 0 0 1 .1-1.2l-2-1.5 2-3.4 2.3.9a8 8 0 0 1 2.1-1.2L11 3h4l.5 2.6a8 8 0 0 1 2.1 1.2l2.3-.9 2 3.4-2 1.5c.1.4.1.8.1 1.2Z" /> },
-  { href: '/system', label: 'System status', icon: <Icon path="M4 5h16v6H4V5Zm0 8h16v6H4v-6ZM8 8h.01M8 16h.01" /> },
+const NAV_GROUPS: Array<{ label: string; items: NavItem[] }> = [
+  {
+    label: '',
+    items: [
+      { href: '/dashboard', label: 'Overview', icon: <Icon path="M4 13h6V4H4v9Zm10 7h6V11h-6v9ZM4 20h6v-4H4v4ZM14 8h6V4h-6v4Z" /> },
+    ],
+  },
+  {
+    label: 'Work',
+    items: [
+      { href: '/tasks/new', label: 'New task', icon: <Icon path="M12 5v14M5 12h14" /> },
+      { href: '/projects', label: 'Projects', icon: <Icon path="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V7Z" /> },
+      { href: '/runs', label: 'Runs', icon: <Icon path="M3 12h4l2.5-7 5 14 2.5-7h4" /> },
+      { href: '/approvals', label: 'Approvals', icon: <Icon path="M9 12l2 2 4-4m6 2a9 9 0 1 1-18 0 9 9 0 0 1 18 0Z" /> },
+    ],
+  },
+  {
+    label: 'Build',
+    items: [
+      { href: '/agents', label: 'Agents', icon: <Icon path="M12 3v3m-6 3h12a2 2 0 0 1 2 2v7a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2v-7a2 2 0 0 1 2-2Zm4 5h.01M14 13h.01M9 17h6" /> },
+      { href: '/skills', label: 'Skills', icon: <Icon path="M4 5a2 2 0 0 1 2-2h13v15H6a2 2 0 0 0-2 2V5Zm0 15a2 2 0 0 0 2 2h13v-4M8 7h7M8 11h5" /> },
+      { href: '/tools', label: 'Tools', icon: <Icon path="M14.7 6.3a4 4 0 0 0-5.4 5.4L4 17l3 3 5.3-5.3a4 4 0 0 0 5.4-5.4l-2.5 2.5-2.4-.6-.6-2.4 2.5-2.5Z" /> },
+    ],
+  },
+  {
+    label: 'Connect',
+    items: [
+      { href: '/models', label: 'Models', icon: <Icon path="M12 3l8 4.5v9L12 21l-8-4.5v-9L12 3Zm0 9l8-4.5M12 12v9M12 12L4 7.5" /> },
+      { href: '/integrations', label: 'Integrations', icon: <Icon path="M9 7V3m6 4V3M6 7h12v4a6 6 0 0 1-12 0V7Zm6 10v4" /> },
+      { href: '/mcp', label: 'MCP servers', icon: <Icon path="M6 4h12v6H6V4Zm0 10h12v6H6v-6Zm3-7h.01M9 17h.01M12 10v4" /> },
+    ],
+  },
+  {
+    label: 'Manage',
+    items: [
+      { href: '/usage', label: 'Usage', icon: <Icon path="M5 20V10m7 10V4m7 16v-7" /> },
+      { href: '/workspace', label: 'Workspace', icon: <Icon path="M16 20v-1.5a3.5 3.5 0 0 0-3.5-3.5h-5A3.5 3.5 0 0 0 4 18.5V20m6-9a3.5 3.5 0 1 0 0-7 3.5 3.5 0 0 0 0 7Zm10 9v-1.5a3.5 3.5 0 0 0-2.5-3.4M15 4.2a3.5 3.5 0 0 1 0 6.6" /> },
+      { href: '/settings', label: 'Settings', icon: <Icon path="M12 15a3 3 0 1 0 0-6 3 3 0 0 0 0 6Zm8-3a8 8 0 0 1-.1 1.2l2 1.5-2 3.4-2.3-.9a8 8 0 0 1-2.1 1.2L15 21h-4l-.5-2.6a8 8 0 0 1-2.1-1.2l-2.3.9-2-3.4 2-1.5A8 8 0 0 1 6 12a8 8 0 0 1 .1-1.2l-2-1.5 2-3.4 2.3.9a8 8 0 0 1 2.1-1.2L11 3h4l.5 2.6a8 8 0 0 1 2.1 1.2l2.3-.9 2 3.4-2 1.5c.1.4.1.8.1 1.2Z" /> },
+      { href: '/system', label: 'System status', icon: <Icon path="M4 5h16v6H4V5Zm0 8h16v6H4v-6ZM8 8h.01M8 16h.01" /> },
+    ],
+  },
 ];
 
 function isActive(pathname: string, href: string): boolean {
@@ -146,12 +173,20 @@ function Shell({ children }: { children: ReactNode }) {
 
         <WorkspaceSwitcher />
 
-        <nav className="flex-1 space-y-0.5 overflow-y-auto px-3 pb-4" aria-label="Main navigation">
-          {NAV_ITEMS.map((item) => {
+        <nav className="flex-1 space-y-4 overflow-y-auto px-3 pb-4" aria-label="Main navigation">
+          {NAV_GROUPS.map((group) => (
+            <div key={group.label}>
+              {group.label && (
+                <h2 className="px-3 pb-1 text-xs font-medium text-slate-500" id={`nav-${group.label}`}>
+                  {group.label}
+                </h2>
+              )}
+              <ul className="space-y-0.5" aria-labelledby={group.label ? `nav-${group.label}` : undefined}>
+          {group.items.map((item) => {
             const active = isActive(pathname, item.href);
             return (
+              <li key={item.href}>
               <Link
-                key={item.href}
                 href={item.href}
                 aria-current={active ? 'page' : undefined}
                 className={cx(
@@ -161,16 +196,21 @@ function Shell({ children }: { children: ReactNode }) {
                     : 'text-slate-600 hover:bg-slate-100 hover:text-slate-900',
                 )}
               >
-                <span className={active ? 'text-ocean-600' : 'text-slate-400'}>{item.icon}</span>
+                <span className={active ? 'text-ocean-600' : 'text-slate-500'}>{item.icon}</span>
                 <span className="flex-1">{item.label}</span>
                 {item.href === '/approvals' && pendingApprovals > 0 && (
                   <span className="rounded-full bg-amber-100 px-2 py-0.5 text-xs font-semibold text-amber-800">
                     {pendingApprovals}
+                    <span className="sr-only"> waiting</span>
                   </span>
                 )}
               </Link>
+              </li>
             );
           })}
+              </ul>
+            </div>
+          ))}
         </nav>
 
         <div className="border-t border-slate-100 p-4">

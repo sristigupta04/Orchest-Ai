@@ -153,7 +153,13 @@ During and after a call:
 - The result must match the tool's output schema → `TOOL_INVALID_OUTPUT`, and stay below 1,000,000 characters → `TOOL_OUTPUT_TOO_LARGE`. Secrets are removed.
 - Each call writes an audit event (`tool_call.succeeded`, `.failed` or `.refused`) without the input or result.
 
-Each tool declares `access`. A `write` tool changes something outside OrchestAI. It always needs approval, whatever the rules say, and is never repeated automatically. All tools that exist today are `read`; the write rules are covered by tests with a test tool. `effectiveToolRules` in the shared package combines tool, platform and workspace rules for both the API and the worker.
+Each tool declares `access`. A `write` tool changes something outside OrchestAI. It always needs approval, whatever the rules say, and is never repeated automatically. `effectiveToolRules` in the shared package combines tool, platform and workspace rules for both the API and the worker.
+
+## Integrations (`packages/shared/src/integrations.ts`)
+
+- `integrationTools` turns enabled plugins and connected MCP servers into normal `OrchestTool` objects, for the API (lists) and the worker (calls). Secrets are opened only when a tool runs.
+- The name of an MCP tool is `mcp_<short name of the server>_<tool>`. Its version is a hash of description and input schema.
+- `checkIntegrations` runs in the worker every minute and checks up to ten connections that are older than an hour.
 
 ## Skills (`apps/worker/src/skills.ts`)
 

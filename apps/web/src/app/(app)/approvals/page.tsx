@@ -101,15 +101,16 @@ export default function ApprovalsPage() {
         </div>
       )}
 
-      <div className="mb-5 inline-flex rounded-lg bg-slate-100 p-1 text-sm">
+      <div className="mb-5 inline-flex rounded-lg border border-slate-200 bg-white p-1 text-sm">
         {FILTERS.map((item) => (
           <button
             key={item.value}
             type="button"
+            aria-pressed={filter === item.value}
             onClick={() => setFilter(item.value)}
             className={cx(
               'rounded-md px-3 py-1.5 font-medium transition-colors',
-              filter === item.value ? 'bg-white text-slate-900 shadow-sm' : 'text-slate-500 hover:text-slate-700',
+              filter === item.value ? 'bg-ocean-50 text-ocean-800' : 'text-slate-600 hover:text-slate-900',
             )}
           >
             {item.label}
@@ -139,7 +140,7 @@ export default function ApprovalsPage() {
                   <div className="flex flex-wrap items-center gap-2">
                     <span className="font-mono text-sm font-semibold text-slate-900">{approvalName(approval.toolName)}</span>
                     <StatusBadge status={approval.status} />
-                    <span className="text-xs text-slate-400" title={formatDate(approval.createdAt)}>
+                    <span className="text-xs text-slate-500" title={formatDate(approval.createdAt)}>
                       requested {relativeTime(approval.createdAt)}
                     </span>
                   </div>

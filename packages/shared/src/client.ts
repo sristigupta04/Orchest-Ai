@@ -10,3 +10,4 @@ export * from './catalog.js';
 export * from './routing.js';
 export * from './plan.js';
 export * from './skills.js';
+export * from './integration-schemas.js';

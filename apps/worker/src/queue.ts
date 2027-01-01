@@ -112,6 +112,9 @@ export class RunQueueConsumer {
       this.options.engine.wakeQuietTeamRuns().catch((error: unknown) => {
         this.options.logger.warn('Recovery sweep failed', { error: String(error) });
       });
+      this.options.engine.housekeeping().catch((error: unknown) => {
+        this.options.logger.warn('Housekeeping failed', { error: String(error) });
+      });
     }, 60000);
   }
 

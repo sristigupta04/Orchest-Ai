@@ -3,7 +3,7 @@ import cors from '@fastify/cors';
 import rateLimit from '@fastify/rate-limit';
 import { Prisma, type PrismaClient } from '@prisma/client';
 import { ZodError } from 'zod';
-import { createLogger, type Logger } from '@orchestai/shared';
+import { createLogger, ToolError, type Logger } from '@orchestai/shared';
 import type { ApiConfig } from './config.js';
 import { AppError, unauthorized } from './errors.js';
 import { createTokenService } from './auth/token.js';
@@ -24,7 +24,8 @@ import { aiConnectionRoutes } from './routes/ai-connections.js';
 import { githubRoutes } from './routes/github.js';
 import { modelRoutes } from './routes/models.js';
 import { workspaceRoutes } from './routes/workspaces.js';
-import { createSafeFetch } from '@orchestai/shared/node';
+import { integrationRoutes } from './routes/integrations.js';
+import { createSafeFetch, parseEncryptionKey, type IntegrationContext } from '@orchestai/shared/node';
 
 export interface BuildAppOptions {
   config: ApiConfig;
@@ -70,6 +71,12 @@ export async function buildApp(options: BuildAppOptions): Promise<FastifyInstanc
     options.fetchImpl ??
       (createSafeFetch({ allowLocal: options.config.allowLocalAiEndpoints }) as unknown as typeof fetch),
   );
+  app.decorate('integrations', {
+    prisma: options.prisma,
+    env: process.env,
+    key: options.config.encryptionKey ? parseEncryptionKey(options.config.encryptionKey) : null,
+    fetchImpl: options.fetchImpl,
+  } satisfies IntegrationContext);
   app.decorate('tokens', createTokenService(options.config.authSecret, options.config.tokenTtlSeconds));
   app.decorateRequest('user', null);
 
@@ -103,6 +110,9 @@ export async function buildApp(options: BuildAppOptions): Promise<FastifyInstanc
   app.setErrorHandler((error, request, reply) => {
     if (error instanceof AppError) {
       return reply.code(error.statusCode).send(errorBody(error.code, error.message, error.details));
+    }
+    if (error instanceof ToolError) {
+      return reply.code(error.retryable ? 502 : 400).send(errorBody(error.code, error.message));
     }
     if (error instanceof ZodError) {
       return reply.code(400).send(
@@ -156,6 +166,7 @@ export async function buildApp(options: BuildAppOptions): Promise<FastifyInstanc
   await app.register(runRoutes);
   await app.register(approvalRoutes);
   await app.register(toolRoutes);
+  await app.register(integrationRoutes);
   await app.register(providerRoutes);
   await app.register(systemRoutes);
   await app.register(aiConnectionRoutes);

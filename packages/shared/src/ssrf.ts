@@ -2,6 +2,7 @@ import { lookup as defaultLookup } from 'node:dns/promises';
 import http from 'node:http';
 import https from 'node:https';
 import { isIP } from 'node:net';
+import { Readable } from 'node:stream';
 
 /**
  * SSRF protection helpers (Node only).
@@ -192,6 +193,23 @@ export interface SafeFetchInit extends RequestInit {
   allowLocal?: boolean;
 }
 
+export interface SafeFetchDefaults {
+  allowLocal?: boolean;
+  dnsLookup?: typeof defaultLookup;
+  /** Returns the response as soon as its headers arrive, for servers that keep a stream open. */
+  stream?: boolean;
+  /** Stops reading and fails when the body is larger. */
+  maxBytes?: number;
+}
+
+function toHeaders(source: http.IncomingHttpHeaders): Headers {
+  const headers = new Headers();
+  for (const [key, value] of Object.entries(source)) {
+    for (const item of Array.isArray(value) ? value : value === undefined ? [] : [value]) headers.append(key, item);
+  }
+  return headers;
+}
+
 export type SafeFetch = (input: string | URL | Request, init?: SafeFetchInit) => Promise<Response>;
 
 /**
@@ -199,7 +217,7 @@ export type SafeFetch = (input: string | URL | Request, init?: SafeFetchInit) =>
  * Redirects are not followed: a 3xx response is returned unchanged to the caller.
  */
 export function createSafeFetch(
-  defaults: { allowLocal?: boolean; dnsLookup?: typeof defaultLookup } = {},
+  defaults: SafeFetchDefaults = {},
 ): (input: string | URL | Request, init?: SafeFetchInit) => Promise<Response> {
   return async (input, init = {}) => {
     const rawUrl =
@@ -211,11 +229,14 @@ export function createSafeFetch(
     const method = (init.method ?? 'GET').toUpperCase();
     const headers = headersToObject(init.headers);
     if (!('accept-encoding' in headers)) headers['accept-encoding'] = 'identity';
+    if (init.body instanceof URLSearchParams && !('content-type' in headers)) {
+      headers['content-type'] = 'application/x-www-form-urlencoded;charset=UTF-8';
+    }
     const body =
       init.body === undefined || init.body === null
         ? null
-        : typeof init.body === 'string'
-          ? Buffer.from(init.body)
+        : typeof init.body === 'string' || init.body instanceof URLSearchParams
+          ? Buffer.from(String(init.body))
           : Buffer.isBuffer(init.body)
             ? init.body
             : Buffer.from(init.body as Uint8Array);
@@ -253,8 +274,34 @@ export function createSafeFetch(
           ...(url.protocol === 'https:' ? { servername: isIP(hostname) ? undefined : hostname } : {}),
         },
         (response) => {
+          if (defaults.stream) {
+            settled = true;
+            const status = response.statusCode ?? 502;
+            const empty = status === 204 || status === 304;
+            if (empty) response.resume();
+            resolve(
+              new Response(empty ? null : (Readable.toWeb(response) as unknown as ConstructorParameters<typeof Response>[0]), {
+                status,
+                statusText: response.statusMessage ?? '',
+                headers: toHeaders(response.headers),
+              }),
+            );
+            return;
+          }
           const chunks: Buffer[] = [];
-          response.on('data', (chunk: Buffer) => chunks.push(chunk));
+          let size = 0;
+          response.on('data', (chunk: Buffer) => {
+            size += chunk.length;
+            if (defaults.maxBytes && size > defaults.maxBytes) {
+              if (!settled) {
+                settled = true;
+                reject(new Error(`The response is larger than ${defaults.maxBytes} bytes`));
+              }
+              request.destroy();
+              return;
+            }
+            chunks.push(chunk);
+          });
           response.on('error', (error) => {
             if (!settled) {
               settled = true;
@@ -265,23 +312,13 @@ export function createSafeFetch(
             if (settled) return;
             settled = true;
             const status = response.statusCode ?? 0;
-            const responseHeaders = new Headers();
-            for (const [key, value] of Object.entries(response.headers)) {
-              if (Array.isArray(value)) {
-                for (const item of value) responseHeaders.append(key, item);
-              } else if (value !== undefined) {
-                responseHeaders.set(key, value);
-              }
-            }
             const noBody = status === 204 || status === 304 || status < 200;
-            const responseBody = noBody
-              ? null
-              : Buffer.concat(chunks).toString('utf8');
+            const responseBody = noBody ? null : Buffer.concat(chunks);
             resolve(
               new Response(responseBody, {
                 status: status >= 200 ? status : 502,
                 statusText: response.statusMessage ?? '',
-                headers: responseHeaders,
+                headers: toHeaders(response.headers),
               }),
             );
           });

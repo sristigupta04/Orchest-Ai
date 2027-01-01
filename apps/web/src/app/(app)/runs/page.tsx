@@ -131,7 +131,7 @@ export default function RunsPage() {
                       <Link href={`/runs/${run.id}`} className="font-medium text-slate-800 hover:text-ocean-700">
                         {run.taskTitle ?? run.taskId}
                       </Link>
-                      <p className="font-mono text-[11px] text-slate-400">{run.id}</p>
+                      <p className="font-mono text-[11px] text-slate-500">{run.id}</p>
                     </td>
                     <td className="px-5 py-3 text-slate-600">{run.projectName ?? '—'}</td>
                     <td className="px-5 py-3 text-slate-600">{run.agentName ?? '—'}</td>

@@ -26,6 +26,7 @@ import { credentialsUserId, ModelGateway, type RunWithTaskAndAgent } from './gat
 import { agentCanAdjust, ToolGateway, type AllowedCall } from './tool-gateway.js';
 import { SkillLibrary } from './skills.js';
 import { advanceTeamRun } from './team.js';
+import { checkIntegrations, parseEncryptionKey, type IntegrationContext } from '@orchestai/shared/node';
 import { createWorkerGitHubAccess, WorkerGitHubTokenError } from './github.js';
 
 export const DEFAULT_RUN_MAX_STEPS = 20;
@@ -149,6 +150,7 @@ export class OrchestrationEngine {
   private readonly fetchImpl?: typeof fetch;
   private readonly logger?: Logger;
   private readonly gateway: ModelGateway;
+  private readonly integrations: IntegrationContext;
   private readonly tools: ToolGateway;
   private readonly skills: SkillLibrary;
   /** Set by the queue consumer, which owns the channel. */
@@ -169,9 +171,16 @@ export class OrchestrationEngine {
       (async () => {
         throw new Error('This engine cannot publish jobs');
       });
+    this.integrations = {
+      prisma: this.prisma,
+      env: this.env,
+      key: this.env.CONNECTION_ENCRYPTION_KEY?.trim() ? parseEncryptionKey(this.env.CONNECTION_ENCRYPTION_KEY) : null,
+      fetchImpl: this.fetchImpl,
+    };
     this.tools = new ToolGateway({
       prisma: this.prisma,
       registry: deps.registry ?? defaultToolRegistry,
+      integrations: this.integrations,
       env: this.env,
       fetchImpl: this.fetchImpl,
       log: (...args) => this.log(...args),
@@ -214,6 +223,11 @@ export class OrchestrationEngine {
     });
     for (const run of runs) await this.enqueue({ runId: run.id, kind: 'resume', attempt: 0, reason: 'recovery' });
     return runs.length;
+  }
+
+  /** Work that no job asks for. Runs every minute. */
+  async housekeeping(): Promise<void> {
+    await checkIntegrations(this.integrations);
   }
 
   /** Wakes the team run when one of its steps has ended, whatever way it ended. */

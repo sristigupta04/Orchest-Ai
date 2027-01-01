@@ -99,6 +99,49 @@ describe('SSRF redirect blocking', () => {
   });
 });
 
+describe('SSRF-safe fetch bodies', () => {
+  const withServer = async (handler: http.RequestListener, work: (url: string) => Promise<void>) => {
+    const server = http.createServer(handler);
+    await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
+    try {
+      await work(`http://127.0.0.1:${(server.address() as AddressInfo).port}`);
+    } finally {
+      server.closeAllConnections();
+      await new Promise<void>((resolve) => server.close(() => resolve()));
+    }
+  };
+
+  it('sends form bodies, keeps binary answers intact and stops at the size limit', () =>
+    withServer(
+      (req, res) => {
+        if (req.url === '/big') return void res.end(Buffer.alloc(5000));
+        if (req.url === '/binary') return void res.end(Buffer.from([0xff, 0x00, 0xfe]));
+        let body = '';
+        req.on('data', (chunk) => (body += String(chunk))).on('end', () => res.end(`${req.headers['content-type']} ${body}`));
+      },
+      async (url) => {
+        const safeFetch = createSafeFetch({ allowLocal: true, maxBytes: 1000 });
+        const form = await safeFetch(url, { method: 'POST', body: new URLSearchParams({ a: 'b c' }) });
+        expect(await form.text()).toBe('application/x-www-form-urlencoded;charset=UTF-8 a=b+c');
+        expect([...new Uint8Array(await (await safeFetch(`${url}/binary`)).arrayBuffer())]).toEqual([0xff, 0x00, 0xfe]);
+        await expect(safeFetch(`${url}/big`)).rejects.toThrow('larger than 1000 bytes');
+      },
+    ));
+
+  it('can hand over the answer while it is still arriving', () =>
+    withServer(
+      (_req, res) => void res.write('first'),
+      async (url) => {
+        const controller = new AbortController();
+        const response = await createSafeFetch({ allowLocal: true, stream: true })(url, { signal: controller.signal });
+        const reader = response.body!.getReader();
+        expect(new TextDecoder().decode((await reader.read()).value)).toBe('first');
+        controller.abort();
+        await expect(reader.read()).rejects.toThrow();
+      },
+    ));
+});
+
 describe('model providers use the SSRF-safe fetch helper', () => {
   const request = { system: 's', model: 'm', messages: [{ role: 'user' as const, content: 'hi' }] };
 

@@ -12,10 +12,10 @@ Last checked: 2027-01-01. States: **Done** (built and tested), **Partial**, **Mi
 | 4 | Model gateway, routing, usage, budgets | Done | Live with Cloudflare Workers AI. Other providers need a live check |
 | 5 | Planner | Done | Live: three real plans, all valid |
 | 6 | Multi-agent runs | Done | Live. See the comparison below |
-| 7 | Tool gateway | Done | One checkpoint for every tool call. All current tools only read, so the rules for changes are tested with a test tool only |
+| 7 | Tool gateway | Done | One checkpoint for every tool call. The rules for changes were used live with an MCP tool |
 | 8 | Skills | Done | Live. Agents do not load a fitting skill every time. See the comparison below |
-| 9 | MCP | Missing | |
-| 10 | Plugins | Missing | |
+| 9 | MCP | Done | Live with official reference servers on the same machine, also with OAuth. No public server tested |
+| 10 | Plugins | Needs live check | Slack, Discord, Notion and Google Workspace are built. No accounts were available. See [INTEGRATIONS.md](INTEGRATIONS.md) |
 | 11 | Browser and search | Partial | Search through Tavily works live. Agents see short extracts, not whole pages. No browser tool |
 | 12 | Memory and knowledge | Missing | |
 | 13 | Visual workflow engine | Missing | The team plan view is read-only. It is not a workflow editor |
@@ -39,6 +39,9 @@ Last checked: 2027-01-01. States: **Done** (built and tested), **Partial**, **Mi
 | Usage, prices, monthly budgets | `/usage`, `/models` | Usage, Models | `routes/models.ts` |
 | Team runs with an approved plan | `/tasks` with `mode: "team"` | New task, Run details | `shared/src/plan.ts`, `worker/src/team.ts` |
 | Skills: versions, import and export as `SKILL.md`, test runs | `/skills` | Skills, Agents | `worker/src/skills.ts`, `routes/skills.ts`, `shared/src/skill-file.ts` |
+| MCP servers | `/mcp/servers` | MCP servers | `shared/src/mcp.ts`, `shared/src/integrations.ts` |
+| Plugins | `/plugins` | Integrations | `shared/src/plugins/` |
+| Trying a tool by hand | `/tools/:name/try` | MCP servers, Integrations | `api/src/routes/integrations.ts` |
 | GitHub connection screens | `/github/*` | Settings, `/github/setup` | `components/GitHubConnection.tsx` |
 
 ## Database migrations
@@ -48,14 +51,15 @@ Last checked: 2027-01-01. States: **Done** (built and tested), **Partial**, **Mi
 - `20270103090000_usage_neurons`: adds one column for Cloudflare's usage unit.
 - `20270104090000_tool_gateway`: adds columns for limits, tool version and error code, and replaces one index.
 - `20270105090000_skills`: only adds tables and one column.
+- `20270106090000_mcp_and_plugins`: only adds tables.
 
 ## Test evidence
 
 | Suite | Tests | Uses |
 | --- | --- | --- |
-| Shared | 80 | No infrastructure |
-| API | 56 | Real PostgreSQL, fake job queue |
-| Worker | 46 | Real PostgreSQL and RabbitMQ, fake network replies |
+| Shared | 82 | No infrastructure |
+| API | 64 | Real PostgreSQL, fake job queue |
+| Worker | 48 | Real PostgreSQL and RabbitMQ, fake network replies |
 
 A browser run on the real local stack (web, API, worker, PostgreSQL, RabbitMQ) covered: sign in, team creation, AI connection, routing with a failing first model, team plan, invitation of a second person, approval by that person, completion, usage and audit trail. The AI in that run was the mock provider and a local stand-in server. The script is not part of the repository.
 
@@ -90,6 +94,7 @@ Not verified, because each needs a credential that is not available:
 | --- | --- |
 | Anthropic, OpenAI, Gemini, OpenRouter | An API key for each, added in Settings |
 | GitHub | A registered GitHub App and the `GITHUB_*` variables |
+| Slack, Discord, Notion, Google Workspace | An account for each. See [INTEGRATIONS.md](INTEGRATIONS.md) |
 
 ## Known limits
 

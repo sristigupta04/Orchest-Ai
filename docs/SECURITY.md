@@ -28,7 +28,7 @@ The **platform admin** (the first account) also controls built-in agents and the
 ## Agents and tools
 
 - A tool that needs approval never runs before a person approves it. The rules are checked again after approval, so a tool blocked in the meantime does not run. Only the approved input runs.
-- Tools that change something outside OrchestAI always need approval and are never repeated automatically. No such tool exists yet.
+- Tools that change something outside OrchestAI always need approval and are never repeated automatically.
 - A run loses its tools when the person who started it is removed from the workspace or can no longer create tasks.
 - Each tool has a limit per workspace and hour. Deleting a project also removes its calls from that count.
 - Every tool call is in the audit trail with the person, agent, approver and outcome, but without its input or result.
@@ -38,6 +38,8 @@ The **platform admin** (the first account) also controls built-in agents and the
 - A skill never gives an agent a new tool. An agent without a tool that the skill needs is not offered the skill.
 - Imported skills start private and switched off. OrchestAI never stores or runs scripts from them. Read the text before you share a skill, because agents follow it.
 - The GitHub tools are read-only.
+- MCP servers are strangers: every tool needs approval until an admin confirms that it only reads, a changed tool loses that confirmation, results are size-limited and marked as data, and addresses in private networks are blocked unless `ALLOW_LOCAL_MCP_SERVERS=true`. Local programs come only from the operator's file and run without a sandbox.
+- Keys of plugins and MCP servers are encrypted and never returned. A sign-in code works once, for the person who started it, and for 10 minutes.
 - Provider and tool requests cannot reach private network addresses, unless `ALLOW_LOCAL_AI_ENDPOINTS=true` is set for local AI servers.
 
 ## Known gaps

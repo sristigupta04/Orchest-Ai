@@ -13,7 +13,8 @@ import {
   requireWorkspace,
   visibleAgents,
 } from '../services/access.js';
-import { assertAssignableSkills, assertKnownTools } from '../services/skills.js';
+import { assertAssignableSkills } from '../services/skills.js';
+import { assertKnownTools } from '../services/tools.js';
 import { agentInclude, shapeAgent } from '../serializers.js';
 import { conflict, notFound } from '../errors.js';
 
@@ -45,7 +46,7 @@ export async function agentRoutes(app: FastifyInstance): Promise<void> {
   app.post('/agents', { preHandler: app.authenticate }, async (request, reply) => {
     const body = parseInput(createAgentSchema, request.body);
     const workspace = await currentWorkspace(app, request, 'agents.write');
-    assertKnownTools(body.tools);
+    await assertKnownTools(app, body.tools, { workspaceId: workspace.id, userId: request.user!.id });
     await assertAssignableSkills(app.prisma, workspace.id, body.tools, body.skills);
     try {
       const agent = await app.prisma.agentProfile.create({
@@ -78,7 +79,13 @@ export async function agentRoutes(app: FastifyInstance): Promise<void> {
     const { id } = parseInput(idParamSchema, request.params);
     const body = parseInput(updateAgentSchema, request.body);
     const existing = await findAgent(request.user!, id, true);
-    if (body.tools !== undefined) assertKnownTools(body.tools);
+    if (body.tools !== undefined) {
+      await assertKnownTools(app, body.tools, {
+        workspaceId: existing.workspaceId,
+        userId: request.user!.id,
+        current: existing.tools,
+      });
+    }
     if (body.tools !== undefined || body.skills !== undefined) {
       await assertAssignableSkills(app.prisma, existing.workspaceId, body.tools ?? existing.tools, body.skills ?? existing.skills);
     }

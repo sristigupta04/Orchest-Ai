@@ -159,7 +159,7 @@ export default function ProjectsPage() {
                   >
                     {project.name}
                   </Link>
-                  <p className="mt-0.5 text-xs text-slate-400">Updated {formatDate(project.updatedAt)}</p>
+                  <p className="mt-0.5 text-xs text-slate-500">Updated {formatDate(project.updatedAt)}</p>
                 </div>
                 <span className="shrink-0 rounded-full bg-ocean-50 px-2.5 py-0.5 text-xs font-medium text-ocean-700 ring-1 ring-inset ring-ocean-200">
                   {project.runCount ?? 0} runs

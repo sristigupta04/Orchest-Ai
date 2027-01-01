@@ -274,7 +274,7 @@ Body: `{ "note": "optional" }`.
 ## Tools
 
 ### `GET /tools`
-Returns `{ tools: [ { name, description, inputSchema, permissions, requiresApproval, enabled, maxPerHour, usedLastHour, version, owner, access, timeoutMs, platform, policy, configured, missingConfig } ] }`. `access` is `read` or `write`.
+Returns `{ tools: [ { name, description, inputSchema, permissions, requiresApproval, enabled, maxPerHour, usedLastHour, version, owner, access, timeoutMs, platform, policy, configured, missingConfig } ] }`. `access` is `read` or `write`. `source` is `null` for built-in tools, otherwise `{ kind: "plugin" | "mcp", name, personal }`.
 `configured` reflects the current environment; for `web_search` it is `false` with `missingConfig: ["TAVILY_API_KEY"]` when the key is unset.
 
 ### `PATCH /tools/:name`
@@ -282,6 +282,26 @@ Platform admin only. Body: `{ "enabled"?: boolean, "requiresApproval"?: boolean,
 
 ### `PATCH /tools/:name/policy`
 Workspace admin. Body: `{ "blocked"?: boolean, "requireApproval"?: boolean, "maxPerHour"?: 1-10000 or null }`. Can only make the platform rules stricter.
+
+### `POST /tools/:name/try`
+Runs one plugin or MCP tool now. Body: `{ "input": {...} }`. Write tools need the permission to decide approvals. Returns `{ output, summary }`. Recorded in the audit trail.
+
+## MCP servers and plugins
+
+| Route | Who | Does |
+| --- | --- | --- |
+| `GET /mcp/servers` | Everyone | `{ servers, localServers, redirectUrl }`. Secrets are never returned. Personal servers only for their owner |
+| `POST /mcp/servers` | Admin, or members for `scope: "personal"` | `{ name, slug, scope, transport: "http" \| "local", url?, localKey?, auth? }` |
+| `PATCH`, `DELETE /mcp/servers/:id` | Admin or owner of the server | Change `name`, `enabled` or `auth`; delete |
+| `POST /mcp/servers/:id/connect` | Same | Reads tools and resources. Returns `{ server, authorizationUrl }`. Open the address if it is not null |
+| `POST /mcp/servers/:id/disconnect` | Same | Ends the connection and deletes the saved sign-in |
+| `PATCH /mcp/servers/:id/tools/:toolId` | Admin | `{ "readOnly": boolean }` |
+| `GET /plugins` | Everyone | Plugins with their state and last calls |
+| `PUT /plugins/:id` | Admin | `{ "config": {...} }`. Saved only if the service accepts it |
+| `PATCH`, `DELETE /plugins/:id` | Admin | `{ enabled?, acceptVersion? }`; delete |
+| `POST /plugins/:id/check` | Admin | Checks the connection now |
+| `POST /plugins/:id/sign-in` | Admin | Returns `{ authorizationUrl }` |
+| `POST /integrations/callback` | The person who started the sign-in | `{ state, code }` |
 
 ## Providers
 

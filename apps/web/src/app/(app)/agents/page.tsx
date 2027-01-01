@@ -291,7 +291,7 @@ export default function AgentsPage() {
                 <p className="text-xs font-medium uppercase tracking-wide text-slate-500">Tools</p>
                 <div className="mt-1.5 flex flex-wrap gap-1.5">
                   {agent.tools.length === 0 ? (
-                    <span className="text-xs text-slate-400">No tools</span>
+                    <span className="text-xs text-slate-500">No tools</span>
                   ) : (
                     agent.tools.map((tool) => (
                       <span
@@ -324,7 +324,7 @@ export default function AgentsPage() {
               </details>
 
               <div className="mt-4 flex flex-wrap items-center justify-between gap-2 border-t border-slate-100 pt-4">
-                <span className="text-xs text-slate-400">Updated {formatDate(agent.updatedAt)}</span>
+                <span className="text-xs text-slate-500">Updated {formatDate(agent.updatedAt)}</span>
                 <div className="flex items-center gap-1.5">
                   {canWrite && (
                     <Button variant="ghost" size="sm" onClick={() => openDuplicate(agent)}>
