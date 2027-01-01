@@ -138,6 +138,7 @@ export async function createTestApp(options: { fetchImpl?: typeof fetch } = {}) 
     return {
       id: user.id,
       email,
+      token,
       async call(method: 'GET' | 'POST' | 'PATCH' | 'DELETE' | 'PUT', url: string, payload?: object, workspaceId?: string) {
         const result = await app.inject({
           method,

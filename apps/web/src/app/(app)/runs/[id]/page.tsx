@@ -19,6 +19,7 @@ import {
   PageHeader,
   Textarea,
 } from '@/components/ui';
+import { RunFiles } from '@/components/RunFiles';
 import { TeamPlan } from '@/components/TeamPlan';
 import { useWorkspace } from '@/components/workspace';
 import { StatusBadge } from '@/components/StatusBadge';
@@ -419,6 +420,8 @@ export default function RunDetailPage() {
             </ul>
           )}
         </Card>
+
+        {(run.files?.length ?? 0) > 0 && <RunFiles runId={run.id} files={run.files!} />}
 
         <Card>
           <CardHeader

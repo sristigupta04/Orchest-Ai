@@ -1,4 +1,5 @@
 import type { ZodTypeAny } from 'zod';
+import type { WebAccess } from './web-access.js';
 
 export type ToolEnv = Record<string, string | undefined>;
 
@@ -53,6 +54,9 @@ export interface ToolExecutionContext {
   fetchImpl?: typeof fetch;
   signal?: AbortSignal;
   github?: GitHubToolAccess;
+  web?: WebAccess;
+  /** Keeps a file with the run and returns its id. */
+  saveFile?: (file: { name: string; mimeType: string; data: Buffer }) => Promise<string>;
 }
 
 export interface ToolResult {
@@ -89,5 +93,7 @@ export interface OrchestTool {
   /** Names of environment variables this tool needs (used for status reporting). */
   requiredEnv: string[];
   isConfigured(env: ToolEnv): boolean;
+  /** Extra rules for the checked input. Runs before anyone is asked, and again right before the call. */
+  authorize?(input: unknown, web: WebAccess): void;
   execute(input: unknown, context: ToolExecutionContext): Promise<ToolResult>;
 }

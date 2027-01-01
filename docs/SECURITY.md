@@ -42,7 +42,19 @@ The **platform admin** (the first account) also controls built-in agents and the
 - Keys of plugins and MCP servers are encrypted and never returned. A sign-in code works once, for the person who started it, and for 10 minutes.
 - Provider and tool requests cannot reach private network addresses, unless `ALLOW_LOCAL_AI_ENDPOINTS=true` is set for local AI servers.
 
+## Web pages and the browser
+
+- Agents may open only addresses from the task, from search results or from pages they opened. Otherwise hidden text in a page could make an agent send private data away inside an address. A site that the task names is open as a whole, without query strings.
+- Every request and every redirect is checked: no private networks, and the website rules of the workspace.
+- Each browser call starts a new browser without cookies, downloads or the keys of the worker. The browser has no network of its own. All its requests go through the same checks, and it has the same limits for size and time.
+- While reading, only requests that read are let through. A page cannot send a form, a message or tracking data.
+- Sending a form always needs approval of the exact address and values. Passwords, files, payment fields and checks for humans are refused.
+- Hidden text is dropped. Typical orders to an AI are marked with a warning. This finds common cases, not all.
+- Website rules apply to pages, also in frames. Images and scripts of an allowed page can come from other public sites.
+
 ## Known gaps
+
+- An agent that reads private data and the web in the same run can still be misled. Give such agents few tools, and keep approvals on.
 
 - The sign-in token is in browser storage.
 - No email verification, password reset or two-factor sign-in.

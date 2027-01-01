@@ -1,5 +1,6 @@
 export * from './crypto.js';
 export * from './ssrf.js';
+export * from './documents.js';
 export * from './github.js';
 export * from './mcp.js';
 export * from './plugins/index.js';

@@ -187,6 +187,23 @@ model Workspace {
   /// Budgets reset on the first day of each month (UTC). Null means no limit.
   monthlyTokenLimit   Int?
   monthlyCostLimitUsd Float?
+  /// Sites that agents may open. Empty means every public site.
+  webAllowedDomains   String[]
+  webBlockedDomains   String[]
+}
+
+/// A file that a tool made during a run, such as a screenshot.
+model RunFile {
+  id        String   @id @default(cuid())
+  runId     String
+  run       AgentRun @relation(fields: [runId], references: [id], onDelete: Cascade)
+  name      String
+  mimeType  String
+  size      Int
+  data      Bytes
+  createdAt DateTime @default(now())
+
+  @@index([runId])
 }
 
 model WorkspaceMember {
@@ -405,6 +422,7 @@ model AgentRun {
   logs            ExecutionLog[]
   toolExecutions  ToolExecution[]
   approvals       ApprovalRequest[]
+  files           RunFile[]
 
   @@index([status])
   @@index([taskId])

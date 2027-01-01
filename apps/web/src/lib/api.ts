@@ -131,3 +131,10 @@ export function errorMessage(error: unknown): string {
   if (error instanceof Error) return error.message;
   return 'Unexpected error';
 }
+
+/** Loads a file that needs the sign-in, as an address for an image or a download. Revoke it when done. */
+export async function fileUrl(path: string): Promise<string> {
+  const response = await fetch(`${API_BASE}${path}`, { headers: { authorization: `Bearer ${getToken() ?? ''}` } });
+  if (!response.ok) throw new ApiError(response.status, 'FILE_ERROR', 'The file could not be loaded.');
+  return URL.createObjectURL(await response.blob());
+}

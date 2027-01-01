@@ -1,8 +1,12 @@
 # Changelog
 
-## Unreleased (V2, phases 1 to 10)
+## Unreleased (V2, phases 1 to 11)
 
 ### Added
+- `read_web_page`: agents read whole pages and PDFs, not just search extracts.
+- `browser_read` and `browser_submit_form`: a separate browser per call for pages that need JavaScript, screenshots and approved forms.
+- Lists of allowed and blocked websites per workspace.
+- Files and screenshots on the run page.
 - MCP servers: remote with or without sign-in, and local programs that the operator allows. Agents can use their tools.
 - Plugins for Slack, Discord, Notion and Google Workspace. They are not tested with real accounts yet.
 - Hourly checks of all connections.
@@ -29,6 +33,7 @@
 - The Settings page shows your AI connections instead of environment variables, which runs did not use.
 
 ### Fixed
+- A page that could not be opened, or an error from an MCP tool, no longer ends the run. The agent is told and can go on.
 - One invalid tool input ended the whole run. The agent is now told and can correct it.
 - API tests failed when `.env` held real keys.
 - Agents did not know today's date, so they searched for old information and distrusted correct results.

@@ -18,6 +18,19 @@ const authSchema = z.discriminatedUnion('type', [
 ]);
 export type McpAuthInput = z.infer<typeof authSchema>;
 
+/** "https://Docs.Example.com/x" becomes "docs.example.com". */
+const domainSchema = z
+  .string()
+  .trim()
+  .toLowerCase()
+  .transform((value) => value.replace(/^[a-z]+:\/\//, '').replace(/^\*\./, '').replace(/[/:?#].*$/, ''))
+  .pipe(z.string().max(253).regex(/^([a-z0-9]([a-z0-9-]*[a-z0-9])?\.)+[a-z0-9-]{2,}$/, 'Use names such as example.com'));
+
+export const webAccessSchema = z.object({
+  allowedDomains: z.array(domainSchema).max(200),
+  blockedDomains: z.array(domainSchema).max(200),
+});
+
 export const createMcpServerSchema = z
   .object({
     name: z.string().trim().min(2, 'Name must be at least 2 characters').max(60),

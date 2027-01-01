@@ -107,6 +107,7 @@ export type ToolExecutionWithApproval = ToolExecutionDto & {
 };
 
 export interface RunDetail extends RunSummaryDto {
+  files?: Array<{ id: string; name: string; mimeType: string; size: number }>;
   input: unknown;
   output: {
     content?: string;

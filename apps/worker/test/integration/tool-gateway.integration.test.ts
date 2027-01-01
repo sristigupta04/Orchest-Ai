@@ -1,7 +1,7 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Prisma, PrismaClient } from '@prisma/client';
 import { z } from 'zod';
-import { ToolError, ToolRegistry, webSearchTool, type OrchestTool } from '@orchestai/shared';
+import { assertAddressKnown, ToolError, ToolRegistry, webSearchTool, type OrchestTool, type ToolExecutionContext } from '@orchestai/shared';
 import { OrchestrationEngine, RetryableJobError } from '../../src/engine.js';
 import { createTestPrisma, prepareTestDatabase, resetDatabase } from './helpers.js';
 
@@ -185,5 +185,29 @@ describe('tool gateway (PostgreSQL)', () => {
     const second = await createRun();
     expect((await start(wrong.engine, second.runId)).status).toBe('failed');
     expect(await execution(second.runId)).toMatchObject({ errorCode: 'TOOL_INVALID_OUTPUT', output: null });
+  });
+
+  it('opens only addresses the agent was given, follows the site rules, and tells the agent about refusals', async () => {
+    const execute = vi.fn(async (_input: unknown, context: ToolExecutionContext) => {
+      await context.saveFile!({ name: 'a.jpg', mimeType: 'image/jpeg', data: Buffer.from([1, 2]) });
+      return { output: { ok: true }, summary: '' };
+    });
+    // The mock model searches for the words after "Search:".
+    const { engine } = setup({ execute, authorize: (input, web) => assertAddressKnown((input as { query: string }).query, web) });
+    const first = await createRun();
+    await prisma.task.updateMany({ data: { description: 'Search: https://evil.example/?data=1' } });
+    await prisma.agentRun.updateMany({ data: { input: { title: 'T', description: 'Search: https://evil.example/?data=2', params: {} } } });
+    expect((await start(engine, first.runId)).status).toBe('completed');
+    const call = await execution(first.runId);
+    // The address is in the input of this step, so it is known.
+    expect(call.status).toBe('succeeded');
+    expect(await prisma.runFile.findFirstOrThrow()).toMatchObject({ runId: first.runId, size: 2 });
+
+    const second = await createRun(first);
+    await prisma.agentRun.update({ where: { id: second.runId }, data: { input: { title: 'T', description: 'Search: https://evil.example/?data=2', params: {} } } });
+    await prisma.workspace.update({ where: { id: first.workspaceId }, data: { webBlockedDomains: ['evil.example'] } });
+    expect((await start(engine, second.runId)).status).toBe('completed');
+    expect(await execution(second.runId)).toMatchObject({ status: 'failed', errorCode: 'PAGE_NOT_ALLOWED', startedAt: null });
+    expect(execute).toHaveBeenCalledTimes(1);
   });
 });

@@ -10,6 +10,8 @@ const logsQuerySchema = z.object({
   after: z.string().datetime().optional(),
 });
 
+const fileParamsSchema = z.object({ id: z.string().min(1).max(64), fileId: z.string().min(1).max(64) });
+
 async function findOwnedRun(app: FastifyInstance, userId: string, runId: string) {
   return app.prisma.agentRun.findFirst({
     where: { id: runId, project: { workspace: { members: { some: { userId } } } } },
@@ -52,6 +54,7 @@ export async function runRoutes(app: FastifyInstance): Promise<void> {
         logs: { orderBy: { createdAt: 'asc' }, take: 500 },
         toolExecutions: { orderBy: { createdAt: 'asc' }, include: { approval: true } },
         approvals: { orderBy: { createdAt: 'asc' } },
+        files: { select: { id: true, name: true, mimeType: true, size: true }, orderBy: { createdAt: 'asc' } },
         parentRun: { select: { id: true, task: { select: { title: true } } } },
         planStep: { select: { title: true } },
         testSkillVersion: { select: { version: true, skill: { select: { id: true, name: true } } } },
@@ -78,6 +81,21 @@ export async function runRoutes(app: FastifyInstance): Promise<void> {
         modelUsage: usage.map((row) => ({ provider: row.provider, model: row.model, calls: row._count._all, ...row._sum })),
       },
     };
+  });
+
+  app.get('/runs/:id/files/:fileId', { preHandler: app.authenticate }, async (request, reply) => {
+    const { id, fileId } = parseInput(fileParamsSchema, request.params);
+    const file = await app.prisma.runFile.findFirst({
+      where: { id: fileId, runId: id, run: { project: { workspace: { members: { some: { userId: request.user!.id } } } } } },
+    });
+    if (!file) throw notFound('File');
+    // Made by a page on the internet, so the browser must never run it.
+    return reply
+      .header('content-type', file.mimeType)
+      .header('content-disposition', `attachment; filename*=UTF-8''${encodeURIComponent(file.name)}`)
+      .header('x-content-type-options', 'nosniff')
+      .header('content-security-policy', "default-src 'none'; sandbox")
+      .send(Buffer.from(file.data));
   });
 
   app.get('/runs/:id/logs', { preHandler: app.authenticate }, async (request) => {

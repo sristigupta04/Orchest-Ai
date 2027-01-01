@@ -10,15 +10,17 @@ import {
   CardHeader,
   EmptyState,
   ErrorBanner,
+  Field,
   Input,
   JsonBlock,
   LoadingBlock,
   PageHeader,
+  Textarea,
 } from '@/components/ui';
 import { useWorkspace } from '@/components/workspace';
 import { StatusBadge } from '@/components/StatusBadge';
 import { formatDate } from '@/lib/format';
-import { useResource } from '@/lib/useResource';
+import { useAction, useResource } from '@/lib/useResource';
 
 function Rule({
   label,
@@ -92,6 +94,69 @@ function LimitRule({
         </Button>
       )}
     </form>
+  );
+}
+
+interface WebAccessDto {
+  allowedDomains: string[];
+  blockedDomains: string[];
+}
+
+/** One site per line. */
+function WebAccessCard({ workspaceId, canManage }: { workspaceId: string; canManage: boolean }) {
+  const { data, error, reload } = useResource<{ webAccess: WebAccessDto }>(`/workspaces/${workspaceId}/web-access`);
+  const [draft, setDraft] = useState<{ allowed: string; blocked: string } | null>(null);
+  const [saved, setSaved] = useState(false);
+  const action = useAction();
+  const shown = draft ?? { allowed: data?.webAccess.allowedDomains.join('\n') ?? '', blocked: data?.webAccess.blockedDomains.join('\n') ?? '' };
+  const lines = (text: string) => text.split(/[\s,]+/).filter(Boolean);
+  const change = (next: Partial<typeof shown>) => {
+    setSaved(false);
+    setDraft({ ...shown, ...next });
+  };
+  return (
+    <Card>
+      <CardHeader
+        title="Websites that agents may open"
+        description="Applies to read_web_page and the browser tools. Search results can still name other sites. Subdomains are included."
+      />
+      <form
+        className="space-y-4 p-5"
+        onSubmit={(event) => {
+          event.preventDefault();
+          void action
+            .run(async () => {
+              await api(`/workspaces/${workspaceId}/web-access`, {
+                method: 'PUT',
+                body: { allowedDomains: lines(shown.allowed), blockedDomains: lines(shown.blocked) },
+              });
+              await reload();
+              setDraft(null);
+            })
+            .then(setSaved);
+        }}
+      >
+        {(error ?? action.error) && <ErrorBanner message={(error ?? action.error)!} />}
+        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+          <Field label="Only these sites" htmlFor="web-allowed" hint="One per line. Empty means every public site.">
+            <Textarea id="web-allowed" rows={3} disabled={!canManage || !data} value={shown.allowed} onChange={(event) => change({ allowed: event.target.value })} />
+          </Field>
+          <Field label="Never these sites" htmlFor="web-blocked" hint="One per line.">
+            <Textarea id="web-blocked" rows={3} disabled={!canManage || !data} value={shown.blocked} onChange={(event) => change({ blocked: event.target.value })} />
+          </Field>
+        </div>
+        {canManage && (
+          <div className="flex items-center gap-3">
+            <Button type="submit" size="sm" variant="secondary" loading={action.busy} disabled={!draft}>
+              Save
+            </Button>
+            <span role="status" className="text-sm text-slate-600">
+              {saved && 'Saved.'}
+            </span>
+          </div>
+        )}
+      </form>
+    </Card>
   );
 }
 
@@ -182,7 +247,7 @@ export default function ToolsPage() {
   return (
     <div>
       <PageHeader
-        title="Tool registry"
+        title="Tools"
         description="What agents can do outside the chat. A workspace can make the platform rules stricter, never looser."
       />
 
@@ -227,6 +292,9 @@ export default function ToolsPage() {
                     {tool.access === 'write' ? 'Changes things outside OrchestAI.' : 'Only reads.'}{' '}
                     {tool.usedLastHour} of {tool.maxPerHour} calls used in the last hour.
                     <span className="mt-1 block text-xs text-slate-500">
+                      {tool.source
+                        ? `From ${tool.source.name}${tool.source.personal ? ', only in runs that you start' : ''}. `
+                        : ''}
                       By {tool.owner}, version {tool.version}. Stops after {tool.timeoutMs / 1000} seconds.
                     </span>
                   </p>
@@ -323,12 +391,15 @@ export default function ToolsPage() {
                   </div>
                 </div>
                 <div className="lg:col-span-2">
-                  <p className="text-xs uppercase tracking-wide text-slate-500">Input schema</p>
-                  <JsonBlock value={tool.inputSchema} className="mt-1 max-h-56" />
+                  <details>
+                    <summary className="min-h-6 cursor-pointer text-sm font-medium text-slate-700">What the tool accepts</summary>
+                    <JsonBlock value={tool.inputSchema} className="mt-1 max-h-56" />
+                  </details>
                 </div>
               </div>
             </Card>
           ))}
+          {workspace && <WebAccessCard key={workspace.id} workspaceId={workspace.id} canManage={canManage} />}
           {can('audit.read') && workspace && <RecentCalls workspaceId={workspace.id} />}
         </div>
       )}

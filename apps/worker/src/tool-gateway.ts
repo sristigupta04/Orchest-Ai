@@ -9,16 +9,28 @@ import {
   type GitHubToolAccess,
   type LogLevel,
   type OrchestTool,
+  type ToolExecutionContext,
   type ToolRegistry,
+  type WebAccess,
 } from '@orchestai/shared';
 import { integrationTools, type IntegrationContext } from '@orchestai/shared/node';
 import { credentialsUserId, type RunWithTaskAndAgent } from './gateway.js';
 
 const RATE_WINDOW_MS = 60 * 60 * 1000;
 const MAX_OUTPUT_CHARS = 1_000_000;
+const MAX_FILE_BYTES = 5_000_000;
 
 /** The agent is told about these problems and can adjust. All other refusals end the run. */
-const AGENT_CAN_ADJUST = new Set(['TOOL_INVALID_INPUT', 'TOOL_RATE_LIMITED']);
+const AGENT_CAN_ADJUST = new Set([
+  'TOOL_INVALID_INPUT',
+  'TOOL_RATE_LIMITED',
+  'PAGE_UNREADABLE',
+  'PAGE_NOT_ALLOWED',
+  'PAGE_NOT_SENT',
+  'MCP_TOOL_ERROR',
+]);
+/** A tool that failed with one of these did not start to change anything. */
+const NOTHING_CHANGED = new Set(['TOOL_RATE_LIMITED', 'TOOL_INVALID_INPUT', 'TOOL_NOT_CONFIGURED', 'PAGE_NOT_ALLOWED', 'PAGE_NOT_SENT']);
 export const agentCanAdjust = (code: string | null | undefined): boolean => AGENT_CAN_ADJUST.has(code ?? '');
 
 export interface AllowedCall {
@@ -102,6 +114,7 @@ export class ToolGateway {
       const details = parsed.error.issues.map((issue) => `${issue.path.join('.') || 'input'}: ${issue.message}`).join('; ');
       throw new ToolError('TOOL_INVALID_INPUT', `Invalid input for ${toolName}: ${details}`);
     }
+    tool.authorize?.(parsed.data, await this.webAccess(run));
     if ((await this.callsInLastHour(prisma, toolName, run.project.workspaceId)) >= rules.maxPerHour) {
       throw this.rateLimited(toolName, rules.maxPerHour);
     }
@@ -121,9 +134,13 @@ export class ToolGateway {
       await this.claim(run, executionId, tool, rules.maxPerHour, startedAt);
       await log(run.id, 'info', `Executing tool "${tool.name}".`, { executionId, toolName: tool.name, input });
 
-      const result = await this.withTimeout(tool, (signal) =>
-        tool.execute(input, { env, fetchImpl, signal, ...(options.github ? { github: options.github } : {}) }),
-      );
+      const context: ToolExecutionContext = {
+        env,
+        fetchImpl,
+        ...(options.github ? { github: options.github } : {}),
+        ...(tool.authorize ? { web: await this.webAccess(run), saveFile: (file) => this.saveFile(run, file) } : {}),
+      };
+      const result = await this.withTimeout(tool, (signal) => tool.execute(input, { ...context, signal }));
       const checked = tool.outputValidator.safeParse(result.output);
       if (!checked.success) {
         const fields = checked.error.issues.map((issue) => issue.path.join('.') || 'result').join(', ');
@@ -147,8 +164,7 @@ export class ToolGateway {
       const finishedAt = new Date();
       const code = error instanceof ToolError ? error.code : 'TOOL_ERROR';
       let message = error instanceof Error ? error.message : String(error);
-      const failedLate = code !== 'TOOL_RATE_LIMITED' && code !== 'TOOL_INVALID_INPUT' && code !== 'TOOL_NOT_CONFIGURED';
-      if (tool.access === 'write' && failedLate) {
+      if (tool.access === 'write' && !NOTHING_CHANGED.has(code)) {
         message += ' The change may or may not have happened. Check it before you try again.';
       }
       const errorText = redactSecrets(`${code}: ${message}`, env);
@@ -203,6 +219,34 @@ export class ToolGateway {
     if (builtIn) return builtIn;
     const [extra] = await integrationTools(this.deps.integrations, run.project.workspaceId, credentialsUserId(run), name);
     return extra?.tool;
+  }
+
+  /** Site rules of the workspace, and the texts in which the agent may have found an address. */
+  private async webAccess(run: RunWithTaskAndAgent): Promise<WebAccess> {
+    const [workspace, calls] = await Promise.all([
+      this.deps.prisma.workspace.findUniqueOrThrow({
+        where: { id: run.project.workspaceId },
+        select: { webAllowedDomains: true, webBlockedDomains: true },
+      }),
+      this.deps.prisma.toolExecution.findMany({ where: { runId: run.id, status: 'succeeded' }, select: { output: true } }),
+    ]);
+    const { title, description, input } = run.task;
+    return {
+      allowedDomains: workspace.webAllowedDomains,
+      blockedDomains: workspace.webBlockedDomains,
+      trustedText: [title, description, JSON.stringify(input), run.agent.systemPrompt].join('\n'),
+      // The input of a team step holds the results of other agents.
+      seenText: [run.input, ...calls.map(({ output }) => output)].map((value) => JSON.stringify(value)).join('\n'),
+    };
+  }
+
+  private async saveFile(run: RunWithTaskAndAgent, file: { name: string; mimeType: string; data: Buffer }): Promise<string> {
+    if (file.data.length > MAX_FILE_BYTES) throw new ToolError('TOOL_OUTPUT_TOO_LARGE', 'The file is too large to keep.');
+    const { id } = await this.deps.prisma.runFile.create({
+      data: { runId: run.id, name: file.name.slice(0, 200), mimeType: file.mimeType, size: file.data.length, data: new Uint8Array(file.data) },
+      select: { id: true },
+    });
+    return id;
   }
 
   private async rules(tool: OrchestTool, run: RunWithTaskAndAgent): Promise<EffectiveToolRules> {

@@ -7,6 +7,7 @@ import {
   idParamSchema,
   inviteMemberSchema,
   updateMemberSchema,
+  webAccessSchema,
   WORKSPACE_PERMISSIONS,
   roleHasPermission,
   workspaceNameSchema,
@@ -87,6 +88,30 @@ export async function workspaceRoutes(app: FastifyInstance): Promise<void> {
       });
     });
     return { workspace: shape({ ...access, name: body.name }) };
+  });
+
+  const webAccess = { webAllowedDomains: true, webBlockedDomains: true } as const;
+  const shapeWebAccess = (row: { webAllowedDomains: string[]; webBlockedDomains: string[] }) => ({
+    webAccess: { allowedDomains: row.webAllowedDomains, blockedDomains: row.webBlockedDomains },
+  });
+
+  /** Sites that agents may open. */
+  app.get('/workspaces/:id/web-access', auth, async (request) => {
+    const { id } = parseInput(idParamSchema, request.params);
+    await requireWorkspace(app, request.user!.id, id, 'workspace.read');
+    return shapeWebAccess(await app.prisma.workspace.findUniqueOrThrow({ where: { id }, select: webAccess }));
+  });
+
+  app.put('/workspaces/:id/web-access', auth, async (request) => {
+    const { id } = parseInput(idParamSchema, request.params);
+    const body = parseInput(webAccessSchema, request.body);
+    await requireWorkspace(app, request.user!.id, id, 'tools.manage');
+    const data = { webAllowedDomains: [...new Set(body.allowedDomains)], webBlockedDomains: [...new Set(body.blockedDomains)] };
+    await app.prisma.$transaction(async (tx) => {
+      await tx.workspace.update({ where: { id }, data });
+      await recordAudit(tx, request.user!, { workspaceId: id, action: 'web_access.changed', targetType: 'workspace', targetId: id, data });
+    });
+    return shapeWebAccess(data);
   });
 
   app.delete('/workspaces/:id', auth, async (request) => {

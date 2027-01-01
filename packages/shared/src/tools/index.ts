@@ -2,9 +2,13 @@ import type { LlmToolSpec } from '../providers/types.js';
 import type { OrchestTool, ToolEnv } from './types.js';
 import { githubListFilesTool, githubReadFileTool } from './github.js';
 import { webSearchTool } from './web-search.js';
+import { readWebPageTool } from './web-page.js';
+import { browserReadTool, browserSubmitFormTool } from './browser.js';
 
 export * from './types.js';
 export * from './rules.js';
+export * from './web-access.js';
+export { readWebPageTool, browserReadTool, browserSubmitFormTool };
 export {
   webSearchTool,
   webSearchInputSchema,
@@ -69,4 +73,11 @@ export class ToolRegistry {
   }
 }
 
-export const defaultToolRegistry = new ToolRegistry([webSearchTool, githubListFilesTool, githubReadFileTool]);
+export const defaultToolRegistry = new ToolRegistry([
+  webSearchTool,
+  readWebPageTool,
+  browserReadTool,
+  browserSubmitFormTool,
+  githubListFilesTool,
+  githubReadFileTool,
+]);

@@ -162,4 +162,27 @@ describe('MCP servers and plugins', () => {
       delete process.env.GOOGLE_CLIENT_SECRET;
     }
   });
+
+  it('lets admins set site rules, and keeps files of a run inside the workspace', async () => {
+    const path = `/workspaces/${workspaceId}/web-access`;
+    expect((await member.call('PUT', path, { allowedDomains: [], blockedDomains: [] })).status).toBe(403);
+    expect((await owner.call('PUT', path, { allowedDomains: ['not a site'], blockedDomains: [] })).status).toBe(400);
+    const saved = await owner.call('PUT', path, { allowedDomains: ['https://Docs.Example.com/x', '*.example.org'], blockedDomains: [] });
+    expect(saved.body).toEqual({ webAccess: { allowedDomains: ['docs.example.com', 'example.org'], blockedDomains: [] } });
+    expect((await member.call('GET', path)).body).toEqual(saved.body);
+
+    const project = await test.prisma.project.create({ data: { name: 'P', userId: owner.id, workspaceId } });
+    const agent = await test.prisma.agentProfile.create({ data: { workspaceId, name: 'Files', systemPrompt: 'x', provider: 'mock', model: 'm' } });
+    const task = await test.prisma.task.create({ data: { projectId: project.id, agentId: agent.id, title: 'T', description: 'D' } });
+    const run = await test.prisma.agentRun.create({
+      data: { taskId: task.id, projectId: project.id, agentId: agent.id, files: { create: { name: 'ä.jpg', mimeType: 'image/jpeg', size: 1, data: new Uint8Array([1]) } } },
+      include: { files: true },
+    });
+    const file = `/runs/${run.id}/files/${run.files[0]!.id}`;
+    const download = await test.app.inject({ method: 'GET', url: file, headers: { authorization: `Bearer ${member.token}` } });
+    expect([download.statusCode, [...download.rawPayload]]).toEqual([200, [1]]);
+    expect(download.headers['content-security-policy']).toContain('sandbox');
+    expect((await (await test.person('stranger')).call('GET', file)).status).toBe(404);
+    expect((await member.call('GET', `/runs/${run.id}`)).body).toMatchObject({ run: { files: [{ name: 'ä.jpg', size: 1 }] } });
+  });
 });

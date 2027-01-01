@@ -172,6 +172,8 @@ Each tool declares `access`. A `write` tool changes something outside OrchestAI.
 
 - `ToolRegistry` holds executable tools; `ToolDefinition` (DB) holds operator overrides.
 - `web_search` calls `${TAVILY_API_URL}/search`. Missing `TAVILY_API_KEY` → `ToolError("TOOL_NOT_CONFIGURED")` before any network call. Invalid input → `TOOL_INVALID_INPUT`. An empty result is a normal answer with a note, so the agent can search again. Used-up Tavily limit → `TOOL_QUOTA_EXHAUSTED`. Optional inputs: `maxResults`, `topic` (`general` or `news`) and `timeRange`. News results include a publication date. HTTP/network errors → `TOOL_PROVIDER_ERROR`.
+- `read_web_page` fetches a page or PDF and returns text in parts of 8,000 characters. `browser_read` and `browser_submit_form` need `BROWSER_EXECUTABLE_PATH`.
+- A tool can have `authorize(input, web)` for rules about the input. The gateway runs it before the approval and again before the call.
 - Registry is synced to `ToolDefinition` at API startup (`syncToolDefinitions`), preserving overrides.
 
 ## Data model (Prisma)

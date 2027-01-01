@@ -103,6 +103,8 @@ Returns `{ user: { id, email, name, role, createdAt } }`.
 | `POST` | `/workspaces/:id/invitations` | admin | `{ email, role }` → `201 { invitation, token }`. The token is returned once |
 | `DELETE` | `/workspaces/:id/invitations/:invitationId` | admin | Revoke |
 | `POST` | `/invitations/accept` | - | `{ token }`. Your account email must match |
+| `GET` | `/workspaces/:id/web-access` | viewer | Sites that agents may open |
+| `PUT` | `/workspaces/:id/web-access` | admin | `{ allowedDomains, blockedDomains }`. Empty lists mean every public site |
 | `GET` | `/workspaces/:id/audit?limit=&kind=` | admin | Newest first, up to 200. `kind` is `changes` (default) or `tool_calls` |
 
 ## Models and usage
@@ -237,6 +239,9 @@ Full run details:
 ```
 
 The response also has `modelUsage`, `parentRun`, `planStep`, and for team runs `teamPlan` with `steps`. Lists do not include the steps of team runs.
+
+### `GET /runs/:id/files/:fileId`
+A file that a tool made, such as a screenshot. The run lists them as `files`.
 
 ### `GET /runs/:id/logs?after=<ISO datetime>`
 Returns `{ runId, status, logs }`; `after` returns only newer entries.

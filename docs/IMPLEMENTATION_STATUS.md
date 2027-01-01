@@ -16,7 +16,7 @@ Last checked: 2027-01-01. States: **Done** (built and tested), **Partial**, **Mi
 | 8 | Skills | Done | Live. Agents do not load a fitting skill every time. See the comparison below |
 | 9 | MCP | Done | Live with official reference servers on the same machine, also with OAuth. No public server tested |
 | 10 | Plugins | Needs live check | Slack, Discord, Notion and Google Workspace are built. No accounts were available. See [INTEGRATIONS.md](INTEGRATIONS.md) |
-| 11 | Browser and search | Partial | Search through Tavily works live. Agents see short extracts, not whole pages. No browser tool |
+| 11 | Browser and search | Done | Live: page reader, browser and screenshot on developers.cloudflare.com. Forms are tested on a local site only |
 | 12 | Memory and knowledge | Missing | |
 | 13 | Visual workflow engine | Missing | The team plan view is read-only. It is not a workflow editor |
 | 14 | Product screens | Partial | Every built feature has a screen. Templates, notifications and reports do not exist |
@@ -42,6 +42,8 @@ Last checked: 2027-01-01. States: **Done** (built and tested), **Partial**, **Mi
 | MCP servers | `/mcp/servers` | MCP servers | `shared/src/mcp.ts`, `shared/src/integrations.ts` |
 | Plugins | `/plugins` | Integrations | `shared/src/plugins/` |
 | Trying a tool by hand | `/tools/:name/try` | MCP servers, Integrations | `api/src/routes/integrations.ts` |
+| Page reader and browser | `/runs/:id/files/:fileId` | Tools, run details | `shared/src/tools/web-page.ts`, `shared/src/tools/browser.ts` |
+| Website rules | `/workspaces/:id/web-access` | Tools | `shared/src/tools/web-access.ts` |
 | GitHub connection screens | `/github/*` | Settings, `/github/setup` | `components/GitHubConnection.tsx` |
 
 ## Database migrations
@@ -52,14 +54,15 @@ Last checked: 2027-01-01. States: **Done** (built and tested), **Partial**, **Mi
 - `20270104090000_tool_gateway`: adds columns for limits, tool version and error code, and replaces one index.
 - `20270105090000_skills`: only adds tables and one column.
 - `20270106090000_mcp_and_plugins`: only adds tables.
+- `20270107090000_web_access_and_run_files`: adds one table and two columns.
 
 ## Test evidence
 
 | Suite | Tests | Uses |
 | --- | --- | --- |
-| Shared | 82 | No infrastructure |
-| API | 64 | Real PostgreSQL, fake job queue |
-| Worker | 48 | Real PostgreSQL and RabbitMQ, fake network replies |
+| Shared | 90 | No infrastructure |
+| API | 65 | Real PostgreSQL, fake job queue |
+| Worker | 49 | Real PostgreSQL and RabbitMQ, fake network replies |
 
 A browser run on the real local stack (web, API, worker, PostgreSQL, RabbitMQ) covered: sign in, team creation, AI connection, routing with a failing first model, team plan, invitation of a second person, approval by that person, completion, usage and audit trail. The AI in that run was the mock provider and a local stand-in server. The script is not part of the repository.
 
@@ -102,7 +105,7 @@ Not verified, because each needs a credential that is not available:
 - The input and output description of a skill is text for the agent. OrchestAI does not check the answer against it.
 - Skill import reads one `SKILL.md` file. It does not read folders, scripts or links.
 - Agents are told to report when sources disagree, but the default model does not do it reliably. In a live test, two of five sources gave another repo rate and the answer did not mention it. Check important facts against the search results on the run page.
-- Agents read short extracts of pages, and nothing checks the quality of a source. One live answer cited LinkedIn and Medium posts.
+- Nothing checks the quality of a source. One live answer cited LinkedIn and Medium posts.
 - The kind of task is decided by counting words, mostly English ones. Other languages use the "general" route.
 - Budgets are checked before each call. Parallel calls can go slightly over.
 - A cost limit ignores calls with no reported cost and no entered price. Use a token limit as well.
