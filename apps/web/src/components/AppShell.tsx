@@ -26,6 +26,7 @@ const NAV_ITEMS: NavItem[] = [
   { href: '/dashboard', label: 'Dashboard', icon: <Icon path="M4 13h6V4H4v9Zm10 7h6V11h-6v9ZM4 20h6v-4H4v4ZM14 8h6V4h-6v4Z" /> },
   { href: '/projects', label: 'Projects', icon: <Icon path="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V7Z" /> },
   { href: '/agents', label: 'Agents', icon: <Icon path="M12 3v3m-6 3h12a2 2 0 0 1 2 2v7a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2v-7a2 2 0 0 1 2-2Zm4 5h.01M14 13h.01M9 17h6" /> },
+  { href: '/skills', label: 'Skills', icon: <Icon path="M4 5a2 2 0 0 1 2-2h13v15H6a2 2 0 0 0-2 2V5Zm0 15a2 2 0 0 0 2 2h13v-4M8 7h7M8 11h5" /> },
   { href: '/tasks/new', label: 'New task', icon: <Icon path="M12 5v14M5 12h14" /> },
   { href: '/runs', label: 'Agent runs', icon: <Icon path="M3 12h4l2.5-7 5 14 2.5-7h4" /> },
   { href: '/approvals', label: 'Approvals', icon: <Icon path="M9 12l2 2 4-4m6 2a9 9 0 1 1-18 0 9 9 0 0 1 18 0Z" /> },

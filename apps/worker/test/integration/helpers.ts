@@ -79,6 +79,7 @@ const TEST_TABLES = [
   'Task',
   'Project',
   'AgentProfile',
+  'Skill',
   'ToolDefinition',
   'ProviderSetting',
   'WorkerHeartbeat',

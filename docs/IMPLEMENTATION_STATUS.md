@@ -13,7 +13,7 @@ Last checked: 2027-01-01. States: **Done** (built and tested), **Partial**, **Mi
 | 5 | Planner | Done | Live: three real plans, all valid |
 | 6 | Multi-agent runs | Done | Live. See the comparison below |
 | 7 | Tool gateway | Done | One checkpoint for every tool call. All current tools only read, so the rules for changes are tested with a test tool only |
-| 8 | Skills | Missing | |
+| 8 | Skills | Done | Live. Agents do not load a fitting skill every time. See the comparison below |
 | 9 | MCP | Missing | |
 | 10 | Plugins | Missing | |
 | 11 | Browser and search | Partial | Search through Tavily works live. Agents see short extracts, not whole pages. No browser tool |
@@ -38,6 +38,7 @@ Last checked: 2027-01-01. States: **Done** (built and tested), **Partial**, **Mi
 | Automatic routing, fallbacks, health ordering | `/models/routes` | Models, Agents | `shared/src/routing.ts`, `worker/src/gateway.ts` |
 | Usage, prices, monthly budgets | `/usage`, `/models` | Usage, Models | `routes/models.ts` |
 | Team runs with an approved plan | `/tasks` with `mode: "team"` | New task, Run details | `shared/src/plan.ts`, `worker/src/team.ts` |
+| Skills: versions, import and export as `SKILL.md`, test runs | `/skills` | Skills, Agents | `worker/src/skills.ts`, `routes/skills.ts`, `shared/src/skill-file.ts` |
 | GitHub connection screens | `/github/*` | Settings, `/github/setup` | `components/GitHubConnection.tsx` |
 
 ## Database migrations
@@ -46,14 +47,15 @@ Last checked: 2027-01-01. States: **Done** (built and tested), **Partial**, **Mi
 - `20270102090000_model_gateway_and_team_runs`: only adds tables and columns.
 - `20270103090000_usage_neurons`: adds one column for Cloudflare's usage unit.
 - `20270104090000_tool_gateway`: adds columns for limits, tool version and error code, and replaces one index.
+- `20270105090000_skills`: only adds tables and one column.
 
 ## Test evidence
 
 | Suite | Tests | Uses |
 | --- | --- | --- |
-| Shared | 77 | No infrastructure |
-| API | 49 | Real PostgreSQL, fake job queue |
-| Worker | 40 | Real PostgreSQL and RabbitMQ, fake network replies |
+| Shared | 80 | No infrastructure |
+| API | 56 | Real PostgreSQL, fake job queue |
+| Worker | 46 | Real PostgreSQL and RabbitMQ, fake network replies |
 
 A browser run on the real local stack (web, API, worker, PostgreSQL, RabbitMQ) covered: sign in, team creation, AI connection, routing with a failing first model, team plan, invitation of a second person, approval by that person, completion, usage and audit trail. The AI in that run was the mock provider and a local stand-in server. The script is not part of the repository.
 
@@ -73,6 +75,15 @@ This is one try per task, with several running at the same time, so the times ar
 
 **Tavily web search: verified on 2027-01-01** with real searches by one agent and by a team. The first runs gave outdated answers, because the model assumed it was 2024 and did not believe the search results. Agents now get today's date and rules for using results. The repo rate and news answers after the change were compared with the search results and matched. With the hourly limit reached, three real runs finished and said what they could not check. Not seen live: the error for a used-up Tavily account.
 
+**Skills: verified on 2027-01-01** with the example skill `check-sources` and one question about a current interest rate, asked four times with and four times without the skill. The search results contained different values.
+
+| | Loaded the skill | Named the sources that disagree | Tokens per run |
+| --- | --- | --- | --- |
+| Without the skill | - | 1 of 4 | 3,045 to 3,439 |
+| With the skill | 3 of 4 | 3 of 4 | 3,057 to 7,182 |
+
+The three runs that loaded the skill are the three that named them. An unrelated task (a haiku) did not load it. This is a small sample with one model.
+
 Not verified, because each needs a credential that is not available:
 
 | Integration | Needs |
@@ -82,6 +93,9 @@ Not verified, because each needs a credential that is not available:
 
 ## Known limits
 
+- The model decides whether to load a skill. In a live test it skipped a fitting skill once in four runs.
+- The input and output description of a skill is text for the agent. OrchestAI does not check the answer against it.
+- Skill import reads one `SKILL.md` file. It does not read folders, scripts or links.
 - Agents are told to report when sources disagree, but the default model does not do it reliably. In a live test, two of five sources gave another repo rate and the answer did not mention it. Check important facts against the search results on the run page.
 - Agents read short extracts of pages, and nothing checks the quality of a source. One live answer cited LinkedIn and Medium posts.
 - The kind of task is decided by counting words, mostly English ones. Other languages use the "general" route.

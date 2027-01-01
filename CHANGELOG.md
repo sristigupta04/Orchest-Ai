@@ -1,8 +1,9 @@
 # Changelog
 
-## Unreleased (V2, phases 1 to 7)
+## Unreleased (V2, phases 1 to 8)
 
 ### Added
+- Skills: reusable instructions with versions, tool needs, test runs, and import and export as `SKILL.md`.
 - Tool gateway: one checkpoint for every tool call, with input and result checks, limits per hour, timeouts and a list of recent calls.
 - Web search for recent news, with publication dates.
 - Cloudflare Workers AI as the default provider, set with environment variables, and a counter for its free daily allowance.

@@ -1,3 +1,4 @@
+import { agentSkillsSchema } from './skills.js';
 import { z } from 'zod';
 import { CONNECTABLE_PROVIDERS, type ConnectableProvider } from './catalog.js';
 import { AUTO_PROVIDER, TASK_CLASSES } from './routing.js';
@@ -101,6 +102,7 @@ export const createAgentSchema = z.object({
     .max(20)
     .optional()
     .default([]),
+  skills: agentSkillsSchema.default([]),
   enabled: z.boolean().optional().default(true),
 });
 
@@ -117,6 +119,7 @@ export const updateAgentSchema = z
       .array(z.string().trim().min(1).max(64))
       .max(20)
       .optional(),
+    skills: agentSkillsSchema.optional(),
     enabled: z.boolean().optional(),
   })
   .refine((value) => Object.keys(value).length > 0, { message: 'Provide at least one field to update' });
@@ -131,6 +134,8 @@ export const createTaskSchema = z.object({
   mode: z.enum(['single', 'team']).optional().default('single'),
   /** Agents the planner may use. All enabled agents when empty. */
   teamAgentIds: z.array(z.string().min(1).max(64)).max(12).optional().default([]),
+  /** Tests one skill: the agent is offered only this skill, also when it is off or private. */
+  testSkill: z.object({ skillId: z.string().min(1).max(64), version: z.number().int().min(1) }).optional(),
 });
 
 export const approvalDecisionSchema = z.object({

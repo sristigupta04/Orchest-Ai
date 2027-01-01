@@ -82,6 +82,7 @@ async function createPlan(host: TeamHost, run: RunWithTaskAndAgent): Promise<Job
     },
     orderBy: { createdAt: 'asc' },
     take: 12,
+    include: { skills: { where: { skill: { enabled: true } }, select: { skill: { select: { name: true } } } } },
   });
   // A workspace agent wins over a built-in agent with the same name.
   const byName = new Map<string, (typeof agents)[number]>();
@@ -94,7 +95,7 @@ Use as few steps as the task needs. Steps that do not need each other's results 
 Each agent sees only its own instructions and the results of the steps it depends on.
 
 Agents:
-${[...byName.values()].map((agent) => `- ${agent.name}: ${agent.description || 'no description'}. Tools: ${agent.tools.join(', ') || 'none'}`).join('\n')}
+${[...byName.values()].map((agent) => `- ${agent.name}: ${agent.description || 'no description'}. Tools: ${agent.tools.join(', ') || 'none'}${agent.skills.length > 0 ? `. Skills: ${agent.skills.map(({ skill }) => skill.name).join(', ')}` : ''}`).join('\n')}
 
 Answer with JSON only, in this shape:
 {"objective": "...", "steps": [{"key": "short-id", "title": "...", "instructions": "...", "agent": "exact agent name", "dependsOn": ["key"], "expectedOutput": "what a good result contains"}]}`;

@@ -2,7 +2,7 @@
 
 AI agent orchestration platform. Run one agent or a team of agents, and approve plans and sensitive actions before they happen.
 
-**Status:** phases 1 to 7 of the [V2 plan](docs/V2_IMPLEMENTATION_PLAN.md) are built. Cloudflare Workers AI is tested with real models. Web search is tested too. Other AI providers and GitHub are not tested live yet. See [what works and what does not](docs/IMPLEMENTATION_STATUS.md).
+**Status:** phases 1 to 8 of the [V2 plan](docs/V2_IMPLEMENTATION_PLAN.md) are built. Cloudflare Workers AI is tested with real models. Web search is tested too. Other AI providers and GitHub are not tested live yet. See [what works and what does not](docs/IMPLEMENTATION_STATUS.md).
 
 You create a project, give it a task, and an agent run starts. The worker picks the job from RabbitMQ, calls the configured LLM provider, and pauses the run whenever the agent wants to use a tool that needs human permission (for example `web_search`). A reviewer approves or rejects the action in the approval inbox. A rejected action never runs.
 
@@ -17,6 +17,7 @@ You create a project, give it a task, and an agent run starts. The worker picks 
 - **Usage and budgets:** tokens, reported cost and estimated cost per model and agent, with monthly limits.
 - **Team runs:** a lead agent makes a plan, a person approves it, steps run in parallel, and the lead combines the results.
 - **Workspaces:** five roles, invitation links, tool rules and an audit trail.
+- **Skills:** write instructions once and give them to several agents. They use the open `SKILL.md` format. See [examples/skills](examples/skills/check-sources/SKILL.md).
 - **Tool registry:** `web_search` through Tavily. Requires human approval. If `TAVILY_API_KEY` is missing, the UI shows "not configured" and the tool fails with `TOOL_NOT_CONFIGURED`; it never invents results.
 - **Security:** see [docs/SECURITY.md](docs/SECURITY.md).
 

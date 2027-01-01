@@ -54,6 +54,7 @@ export async function runRoutes(app: FastifyInstance): Promise<void> {
         approvals: { orderBy: { createdAt: 'asc' } },
         parentRun: { select: { id: true, task: { select: { title: true } } } },
         planStep: { select: { title: true } },
+        testSkillVersion: { select: { version: true, skill: { select: { id: true, name: true } } } },
         teamPlan: {
           include: {
             steps: {

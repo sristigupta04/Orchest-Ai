@@ -59,6 +59,7 @@ export interface AgentProfileDto {
   fallbacks: Array<{ provider: ProviderName; model: string }>;
   temperature: number | null;
   tools: string[];
+  skills: Array<{ skillId: string; name: string; version: number | null; enabled: boolean }>;
   enabled: boolean;
   createdAt: string;
   updatedAt: string;

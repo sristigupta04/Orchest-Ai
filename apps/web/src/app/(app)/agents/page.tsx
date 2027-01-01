@@ -10,6 +10,7 @@ import {
   PROVIDER_CATALOG,
   updateAgentSchema,
   type ModelChoice,
+  type SkillDto,
 } from '@orchestai/shared/client';
 import { api, errorMessage } from '@/lib/api';
 import { formatDate } from '@/lib/format';
@@ -42,6 +43,7 @@ interface AgentFormState {
   model: string;
   temperature: string;
   tools: string[];
+  skills: Array<{ skillId: string; version: number | null }>;
   enabled: boolean;
 }
 
@@ -54,6 +56,7 @@ const EMPTY_FORM: AgentFormState = {
   fallbacks: [],
   temperature: '',
   tools: [],
+  skills: [],
   enabled: true,
 };
 
@@ -63,6 +66,7 @@ const DEFAULT_PROMPT =
 export default function AgentsPage() {
   const [agents, setAgents] = useState<AgentProfileDto[] | null>(null);
   const [tools, setTools] = useState<ToolInfoDto[]>([]);
+  const [skills, setSkills] = useState<SkillDto[]>([]);
   const [connections, setConnections] = useState<AiConnectionDto[]>([]);
   const [shared, setShared] = useState<AiConnectionsResponse['shared'] | null>(null);
   const { can } = useWorkspace();
@@ -85,11 +89,13 @@ export default function AgentsPage() {
 
   const load = useCallback(async () => {
     try {
-      const [agentsResponse, toolsResponse, connectionsResponse] = await Promise.all([
+      const [agentsResponse, toolsResponse, connectionsResponse, skillsResponse] = await Promise.all([
         api<{ agents: AgentProfileDto[] }>('/agents'),
         api<{ tools: ToolInfoDto[] }>('/tools'),
         api<AiConnectionsResponse>('/ai-connections'),
+        api<{ skills: SkillDto[] }>('/skills'),
       ]);
+      setSkills(skillsResponse.skills);
       setConnections(connectionsResponse.connections);
       setShared(connectionsResponse.shared);
       setAgents(agentsResponse.agents);
@@ -125,6 +131,7 @@ export default function AgentsPage() {
       fallbacks: agent.fallbacks,
       temperature: agent.temperature === null || agent.temperature === undefined ? '' : String(agent.temperature),
       tools: [...agent.tools],
+      skills: agent.skills.map(({ skillId, version }) => ({ skillId, version })),
       enabled: agent.enabled,
     });
     setFieldErrors({});
@@ -161,6 +168,7 @@ export default function AgentsPage() {
       fallbacks: form.provider === AUTO_PROVIDER || form.provider === 'mock' ? [] : form.fallbacks,
       temperature: temperatureValue,
       tools: form.tools,
+      skills: form.skills,
       enabled: form.enabled,
     };
     const schema = editing ? updateAgentSchema : createAgentSchema;
@@ -296,6 +304,15 @@ export default function AgentsPage() {
                   )}
                 </div>
               </div>
+
+              {agent.skills.length > 0 && (
+                <p className="mt-3 text-xs text-slate-500">
+                  Skills:{' '}
+                  {agent.skills
+                    .map(({ name, version, enabled }) => `${name}${version ? ` (version ${version})` : ''}${enabled ? '' : ' (switched off)'}`)
+                    .join(', ')}
+                </p>
+              )}
 
               <details className="mt-3">
                 <summary className="cursor-pointer text-xs font-medium text-slate-500 hover:text-slate-700">
@@ -486,6 +503,70 @@ export default function AgentsPage() {
               ))}
             </div>
           </div>
+
+          {/* Built-in agents belong to every workspace, so they cannot have skills. */}
+          {(!editing || editing.workspaceId) && (
+            <fieldset>
+              <legend className="text-sm font-medium text-slate-700">Skills</legend>
+              <p className="mt-0.5 text-xs text-slate-500">The agent loads a skill when a task fits its description.</p>
+              {skills.every((skill) => skill.visibility === 'private') && (
+                <p className="mt-2 text-xs text-slate-500">This workspace has no shared skills yet. Add one on the Skills page.</p>
+              )}
+              <div className="mt-2 space-y-2">
+                {skills
+                  .filter((skill) => skill.visibility === 'workspace')
+                  .map((skill) => {
+                    const chosen = form.skills.find(({ skillId }) => skillId === skill.id);
+                    const others = form.skills.filter(({ skillId }) => skillId !== skill.id);
+                    const missing = skill.current.tools.filter((tool) => !form.tools.includes(tool));
+                    return (
+                      <div key={skill.id} className="flex flex-wrap items-start justify-between gap-2 rounded-lg border border-slate-200 p-3">
+                        <label className="flex min-w-0 flex-1 cursor-pointer items-start gap-2.5">
+                          <input
+                            type="checkbox"
+                            checked={Boolean(chosen)}
+                            onChange={() =>
+                              setForm({ ...form, skills: chosen ? others : [...others, { skillId: skill.id, version: null }] })
+                            }
+                            className="mt-0.5 h-4 w-4"
+                          />
+                          <span className="min-w-0">
+                            <span className="block font-mono text-xs font-medium text-slate-800">
+                              {skill.name}
+                              {!skill.enabled && ' (switched off)'}
+                            </span>
+                            <span className="mt-0.5 block text-xs text-slate-500">{skill.current.description}</span>
+                            {chosen && missing.length > 0 && (
+                              <span className="mt-1 block text-xs font-medium text-amber-700">Also select: {missing.join(', ')}</span>
+                            )}
+                          </span>
+                        </label>
+                        {chosen && (
+                          <Select
+                            aria-label={`Version of ${skill.name}`}
+                            className="!w-auto text-xs"
+                            value={chosen.version ?? ''}
+                            onChange={(event) =>
+                              setForm({
+                                ...form,
+                                skills: [...others, { skillId: skill.id, version: event.target.value ? Number(event.target.value) : null }],
+                              })
+                            }
+                          >
+                            <option value="">Always newest</option>
+                            {Array.from({ length: skill.currentVersion }, (_, index) => skill.currentVersion - index).map((version) => (
+                              <option key={version} value={version}>
+                                Version {version}
+                              </option>
+                            ))}
+                          </Select>
+                        )}
+                      </div>
+                    );
+                  })}
+              </div>
+            </fieldset>
+          )}
 
           <label className="flex items-center gap-2.5 text-sm text-slate-700">
             <input

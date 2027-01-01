@@ -9,6 +9,7 @@ import {
 } from '@orchestai/shared';
 import { parseInput } from '../lib/parse.js';
 import { badRequest, notFound, serviceUnavailable } from '../errors.js';
+import { findTestVersion } from '../services/skills.js';
 import { currentWorkspace, requireProject, visibleAgents } from '../services/access.js';
 import { runSummaryInclude, shapeRun } from '../serializers.js';
 
@@ -39,6 +40,13 @@ export async function taskRoutes(app: FastifyInstance): Promise<void> {
     }
     if (!agent.enabled) {
       throw badRequest('AGENT_DISABLED', 'The selected agent is disabled');
+    }
+
+    const testSkillVersionId = body.testSkill
+      ? await findTestVersion(app.prisma, userId, project.workspaceId, agent.tools, body.testSkill)
+      : null;
+    if (testSkillVersionId && body.mode === 'team') {
+      throw badRequest('SKILL_TEST_SINGLE_AGENT', 'Test a skill with one agent, not with a team');
     }
 
     const teamAgentIds = body.mode === 'team' ? [...new Set(body.teamAgentIds)] : [];
@@ -74,6 +82,7 @@ export async function taskRoutes(app: FastifyInstance): Promise<void> {
           projectId: project.id,
           agentId: agent.id,
           kind: body.mode === 'team' ? 'team' : 'agent',
+          testSkillVersionId,
           status: 'queued',
           input: {
             description: body.description,

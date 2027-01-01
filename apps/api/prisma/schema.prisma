@@ -174,6 +174,7 @@ model Workspace {
   invitations  WorkspaceInvitation[]
   projects     Project[]
   agents       AgentProfile[]
+  skills       Skill[]
   toolPolicies WorkspaceToolPolicy[]
   auditEvents  AuditEvent[]
   usage        UsageRecord[]
@@ -280,10 +281,60 @@ model AgentProfile {
   enabled      Boolean  @default(true)
   createdAt    DateTime @default(now())
   updatedAt    DateTime @updatedAt
+  skills       AgentSkill[]
   tasks        Task[]
   runs         AgentRun[]
 
   @@unique([workspaceId, name])
+}
+
+/// Reusable instructions. Private skills are visible to their author only and cannot be given to agents.
+model Skill {
+  id             String         @id @default(cuid())
+  workspaceId    String
+  workspace      Workspace      @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  name           String
+  visibility     String         @default("workspace")
+  enabled        Boolean        @default(true)
+  currentVersion Int            @default(1)
+  createdById    String
+  createdAt      DateTime       @default(now())
+  updatedAt      DateTime       @updatedAt
+  versions       SkillVersion[]
+  agents         AgentSkill[]
+
+  @@unique([workspaceId, name])
+}
+
+/// Never changed after it is created, so a run can always be traced to the exact instructions.
+model SkillVersion {
+  id             String     @id @default(cuid())
+  skillId        String
+  skill          Skill      @relation(fields: [skillId], references: [id], onDelete: Cascade)
+  version        Int
+  description    String
+  instructions   String
+  compatibility  String     @default("")
+  tools          String[]   @default([])
+  inputContract  String     @default("")
+  outputContract String     @default("")
+  createdByEmail String
+  createdAt      DateTime   @default(now())
+  testRuns       AgentRun[]
+
+  @@unique([skillId, version])
+}
+
+/// version is null when the agent always uses the newest version.
+model AgentSkill {
+  agentId String
+  agent   AgentProfile @relation(fields: [agentId], references: [id], onDelete: Cascade)
+  skillId String
+  skill   Skill        @relation(fields: [skillId], references: [id], onDelete: Cascade)
+  version Int?
+
+  @@id([agentId, skillId])
+  @@index([skillId])
 }
 
 model Task {
@@ -336,6 +387,9 @@ model AgentRun {
   kind            String          @default("agent")
   teamPlan        ExecutionPlan?  @relation("TeamPlan")
   planStep        PlanStep?       @relation("StepRun")
+  /// Set on a test of one skill version. The run is then offered only this skill.
+  testSkillVersionId String?
+  testSkillVersion   SkillVersion? @relation(fields: [testSkillVersionId], references: [id], onDelete: SetNull)
   /// Held by the worker that is processing the run. Expires if that worker dies.
   leaseOwner      String?
   leaseExpiresAt  DateTime?

@@ -35,6 +35,8 @@ The **platform admin** (the first account) also controls built-in agents and the
 - Workspace rules can make platform rules stricter, never looser.
 - No agent in a team starts before the plan is approved.
 - Tool results and the results of other agents are marked as data in the prompt. This lowers the risk of prompt injection but does not remove it. Approvals are the real protection.
+- A skill never gives an agent a new tool. An agent without a tool that the skill needs is not offered the skill.
+- Imported skills start private and switched off. OrchestAI never stores or runs scripts from them. Read the text before you share a skill, because agents follow it.
 - The GitHub tools are read-only.
 - Provider and tool requests cannot reach private network addresses, unless `ALLOW_LOCAL_AI_ENDPOINTS=true` is set for local AI servers.
 

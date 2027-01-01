@@ -173,6 +173,22 @@ The workspace's agents and the built-in agents (`workspaceId: null`, writable on
 
 Duplicate names → `409 AGENT_NAME_TAKEN`. Unknown tool → `400 UNKNOWN_TOOL`.
 
+`skills: [{ skillId, version }]` gives skills to an agent. `version: null` means always the newest. The agent must have the tools of each skill (`400 SKILL_TOOLS_MISSING`).
+
+## Skills
+
+| Method | Path | Role | Description |
+| --- | --- | --- | --- |
+| `GET` | `/skills`, `/skills/:id` | viewer | Shared skills and your own private ones. One skill includes `versions` and `agents` |
+| `POST` | `/skills` | member | `{ name, description, instructions, tools?, inputContract?, outputContract?, compatibility?, visibility?, enabled? }` |
+| `POST` | `/skills/import` | member | `{ content }`, the text of a `SKILL.md` file. Returns `{ skill, warnings }`. Starts private and off |
+| `POST` | `/skills/:id/versions` | member | New content plus `baseVersion`. `409 SKILL_CHANGED` if someone saved a newer version |
+| `PATCH` | `/skills/:id` | member | `name`, `visibility`, `enabled` |
+| `DELETE` | `/skills/:id` | member | `409 SKILL_IN_USE` while an agent uses it |
+| `GET` | `/skills/:id/export?version=` | viewer | `{ fileName, content }` |
+
+To test a skill, add `testSkill: { skillId, version }` to `POST /tasks`.
+
 ## Tasks and runs
 
 ### `POST /tasks`

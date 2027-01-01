@@ -155,6 +155,13 @@ During and after a call:
 
 Each tool declares `access`. A `write` tool changes something outside OrchestAI. It always needs approval, whatever the rules say, and is never repeated automatically. All tools that exist today are `read`; the write rules are covered by tests with a test tool. `effectiveToolRules` in the shared package combines tool, platform and workspace rules for both the API and the worker.
 
+## Skills (`apps/worker/src/skills.ts`)
+
+- The system prompt lists the name and description of each skill. The agent calls `use_skill` to load the full text, so unused skills cost few tokens.
+- Each edit creates a `SkillVersion` that never changes. An agent uses the newest version or a fixed one. The run records which version it loaded.
+- `use_skill` does not go through the tool gateway, because it only reads text that the workspace wrote.
+- A test run (`testSkillVersionId`) offers exactly one version, also when the skill is private or off.
+
 ## Tools
 
 - `ToolRegistry` holds executable tools; `ToolDefinition` (DB) holds operator overrides.
