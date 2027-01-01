@@ -38,7 +38,10 @@ Use `npm run setup -- --skip-infra` when PostgreSQL and RabbitMQ are already run
 | `RABBITMQ_MANAGEMENT_URL` | `http://127.0.0.1:15672` | Used by `npm run health` |
 | `AUTH_SECRET` | random local value | Must be 32+ random characters in any shared environment |
 | `AUTH_TOKEN_TTL_SECONDS` | `86400` | JWT lifetime |
-| `LLM_PROVIDER` | `mock` | Suggested runtime default shown in Settings/System status |
+| `LLM_PROVIDER` | `cloudflare` | Default provider for the sample agent and for automatic agents without routes. Use `mock` to work offline |
+| `CLOUDFLARE_ACCOUNT_ID` | empty | Cloudflare account shared by everyone on this installation |
+| `CLOUDFLARE_API_TOKEN` | empty | Workers AI API token. Never returned by the API |
+| `CLOUDFLARE_MODEL` | `@cf/google/gemma-4-26b-a4b-it` | Default Cloudflare model |
 | `ANTHROPIC_API_KEY` | empty | Status hint only. Runs use the key saved in **Settings** |
 | `ANTHROPIC_BASE_URL` | `https://api.anthropic.com` | Gateway or compatible endpoint |
 | `ANTHROPIC_MODEL` | empty | Optional fallback model; normally set per agent profile |
@@ -95,7 +98,7 @@ docker exec orchestai-postgres psql -U orchestai -d postgres -c 'CREATE DATABASE
 
 1. Sign in at http://127.0.0.1:3000.
 2. Open **Getting Started** (or create a project) and choose **New task** from the project or sidebar.
-3. Select **General Assistant** (provider `mock`, tools: `web_search`).
+3. Select **General Assistant** (tools: `web_search`).
 4. Instructions: `Search: latest AI orchestration trends`.
 5. Submit. The run appears in **Runs**; within a second or two it is `awaiting_approval`.
 6. Open **Approval inbox** or the run details.

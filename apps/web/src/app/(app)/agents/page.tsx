@@ -5,13 +5,15 @@ import {
   AUTO_PROVIDER,
   CONNECTABLE_PROVIDERS,
   createAgentSchema,
+  CLOUDFLARE_MODELS,
+  DEFAULT_PROVIDER,
   PROVIDER_CATALOG,
   updateAgentSchema,
   type ModelChoice,
 } from '@orchestai/shared/client';
 import { api, errorMessage } from '@/lib/api';
 import { formatDate } from '@/lib/format';
-import type { AgentProfileDto, AiConnectionDto, ToolInfoDto } from '@/lib/types';
+import type { AgentProfileDto, AiConnectionDto, AiConnectionsResponse, ToolInfoDto } from '@/lib/types';
 import {
   Button,
   Card,
@@ -47,8 +49,8 @@ const EMPTY_FORM: AgentFormState = {
   name: '',
   description: '',
   systemPrompt: '',
-  provider: 'mock',
-  model: 'mock-orchestrator',
+  provider: DEFAULT_PROVIDER,
+  model: CLOUDFLARE_MODELS[0],
   fallbacks: [],
   temperature: '',
   tools: [],
@@ -62,6 +64,7 @@ export default function AgentsPage() {
   const [agents, setAgents] = useState<AgentProfileDto[] | null>(null);
   const [tools, setTools] = useState<ToolInfoDto[]>([]);
   const [connections, setConnections] = useState<AiConnectionDto[]>([]);
+  const [shared, setShared] = useState<AiConnectionsResponse['shared'] | null>(null);
   const { can } = useWorkspace();
   const canWrite = can('agents.write');
   const isPlatformAdmin = getStoredUser()?.role === 'admin';
@@ -85,9 +88,10 @@ export default function AgentsPage() {
       const [agentsResponse, toolsResponse, connectionsResponse] = await Promise.all([
         api<{ agents: AgentProfileDto[] }>('/agents'),
         api<{ tools: ToolInfoDto[] }>('/tools'),
-        api<{ connections: AiConnectionDto[] }>('/ai-connections'),
+        api<AiConnectionsResponse>('/ai-connections'),
       ]);
       setConnections(connectionsResponse.connections);
+      setShared(connectionsResponse.shared);
       setAgents(agentsResponse.agents);
       setTools(toolsResponse.tools);
       setError(null);
@@ -104,7 +108,7 @@ export default function AgentsPage() {
 
   const openCreate = () => {
     setEditing(null);
-    setForm({ ...EMPTY_FORM, systemPrompt: DEFAULT_PROMPT, tools: tools.filter((tool) => tool.enabled).map((tool) => tool.name) });
+    setForm({ ...EMPTY_FORM, model: shared?.model ?? EMPTY_FORM.model, systemPrompt: DEFAULT_PROMPT, tools: tools.filter((tool) => tool.enabled).map((tool) => tool.name) });
     setFieldErrors({});
     setFormError(null);
     setFormOpen(true);
@@ -392,14 +396,14 @@ export default function AgentsPage() {
                 value={form.provider}
                 onChange={(event) => {
                   const provider = event.target.value as AgentFormState['provider'];
-                  setForm({ ...form, provider, model: provider === 'mock' ? 'mock-orchestrator' : provider === form.provider ? form.model : '' });
+                  setForm({ ...form, provider, model: provider === 'mock' ? 'mock-orchestrator' : provider === 'cloudflare' ? (shared?.model ?? CLOUDFLARE_MODELS[0]) : '' });
                 }}
               >
                 <option value={AUTO_PROVIDER}>Automatic (workspace routing)</option>
                 {CONNECTABLE_PROVIDERS.map((provider) => (
                   <option key={provider} value={provider}>
                     {PROVIDER_CATALOG[provider].label}
-                    {connections.some((connection) => connection.provider === provider) ? '' : ' (not connected)'}
+                    {connections.some((connection) => connection.provider === provider) || (provider === 'cloudflare' && shared?.configured) ? '' : ' (not connected)'}
                   </option>
                 ))}
                 <option value="mock">Mock (test only, no real AI)</option>

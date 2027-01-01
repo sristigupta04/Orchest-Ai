@@ -21,6 +21,7 @@ The **platform admin** (the first account) also controls built-in agents and the
 
 - AI keys and GitHub tokens are encrypted with AES-256-GCM. The API returns only the last four characters of a key.
 - A run uses the keys of the person who started it. It never uses the keys of another member or of the project owner.
+- Cloudflare is the one exception: when `CLOUDFLARE_ACCOUNT_ID` and `CLOUDFLARE_API_TOKEN` are set on the server, everyone who can sign in uses that account and shares its free allowance. Anyone can create an account, so do not open sign-up to the public with a shared account on a paid plan. Use a token that can only use Workers AI.
 - In production the API refuses to start with a short or placeholder `AUTH_SECRET`.
 - Losing `CONNECTION_ENCRYPTION_KEY` makes saved keys unreadable. Back it up.
 

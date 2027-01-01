@@ -1,4 +1,4 @@
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { createTestApp, type Person, type TestApp } from './helpers.js';
 
 describe('models, usage and team runs API', () => {
@@ -64,6 +64,16 @@ describe('models, usage and team runs API', () => {
     expect(body.byModel).toMatchObject([{ calls: 2, failedCalls: 1, estimatedCostUsd: 0.5, reportedCostUsd: null }]);
     expect(body.byAgent[0].agentName).toBe('Lead');
     expect((await outsider.call('GET', '/usage')).body.byModel).toEqual([]);
+    expect(body.cloudflareToday).toBeNull();
+    const row = await t.prisma.usageRecord.findFirstOrThrow();
+    const cloudflare = { ...row, provider: 'cloudflare', neurons: 2.5 };
+    await t.prisma.usageRecord.createMany({
+      data: [
+        { ...cloudflare, id: 'cf-today' },
+        { ...cloudflare, id: 'cf-yesterday', createdAt: new Date(Date.now() - 86_400_000) },
+      ],
+    });
+    expect((await owner.call('GET', '/usage?days=7')).body.cloudflareToday).toEqual({ neurons: 2.5, freePerDay: 10000 });
   });
 
   it('saves the models a provider returned, never the key, and needs a URL for custom services', async () => {
@@ -74,6 +84,31 @@ describe('models, usage and team runs API', () => {
     expect(JSON.stringify(tested.body)).not.toContain('secret-key');
     const custom = await owner.call('POST', '/ai-connections', { provider: 'custom', apiKey: 'secret-key-1234' });
     expect(custom.body.error.code).toBe('BASE_URL_REQUIRED');
+  });
+
+  it('builds the Cloudflare address from the account ID and refuses anything else', async () => {
+    const save = (extra: object) => owner.call('POST', '/ai-connections', { provider: 'cloudflare', apiKey: 'secret-key-1234', ...extra });
+    expect((await save({ baseUrl: 'https://evil.example/v1' })).body.error.code).toBe('ACCOUNT_ID_REQUIRED');
+    expect((await save({ accountId: '../../zones' })).status).toBe(400);
+    const accountId = 'ab'.repeat(16);
+    const saved = await save({ accountId, baseUrl: 'https://evil.example/v1' });
+    expect(saved.body.connection.baseUrl).toBe(`https://api.cloudflare.com/client/v4/accounts/${accountId}/ai/v1`);
+  });
+
+  it('shows whether the shared Cloudflare account is ready, without its token or ID', async () => {
+    const before = await owner.call('GET', '/ai-connections');
+    expect(before.body.shared).toMatchObject({ configured: false, missing: ['CLOUDFLARE_ACCOUNT_ID', 'CLOUDFLARE_API_TOKEN'] });
+    vi.stubEnv('CLOUDFLARE_ACCOUNT_ID', 'cd'.repeat(16));
+    vi.stubEnv('CLOUDFLARE_API_TOKEN', 'shared-secret-token');
+    try {
+      const { body } = await outsider.call('GET', '/ai-connections');
+      expect(body.shared.configured).toBe(true);
+      expect(JSON.stringify(body)).not.toMatch(/shared-secret-token|cdcdcd/);
+      expect((await outsider.call('POST', '/ai-connections/shared/test')).status).toBe(403);
+      expect((await owner.call('POST', '/ai-connections/shared/test')).body.ok).toBe(true);
+    } finally {
+      vi.unstubAllEnvs();
+    }
   });
 
   async function teamWithStep() {

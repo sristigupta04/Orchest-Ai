@@ -1,7 +1,16 @@
 import type { FastifyInstance } from 'fastify';
-import { createAiConnectionSchema, idParamSchema, PROVIDER_CATALOG, ProviderError } from '@orchestai/shared';
+import {
+  cloudflareBaseUrl,
+  cloudflareEnv,
+  createAiConnectionSchema,
+  createProvider,
+  idParamSchema,
+  PROVIDER_CATALOG,
+  ProviderError,
+} from '@orchestai/shared';
 import { parseInput } from '../lib/parse.js';
 import { badRequest, notFound } from '../errors.js';
+import { requirePlatformAdmin } from '../services/access.js';
 import {
   buildUserProvider,
   connectionKeyLast4,
@@ -15,7 +24,24 @@ export async function aiConnectionRoutes(app: FastifyInstance): Promise<void> {
       where: { userId: request.user!.id },
       orderBy: { provider: 'asc' },
     });
-    return { connections: connections.map(shapeConnection) };
+    const shared = cloudflareEnv(process.env);
+    return {
+      connections: connections.map(shapeConnection),
+      // Never includes the token or the account ID.
+      shared: { provider: 'cloudflare', configured: shared.credentials !== null, missing: shared.missing, model: shared.model },
+    };
+  });
+
+  app.post('/ai-connections/shared/test', { preHandler: app.authenticate }, async (request) => {
+    requirePlatformAdmin(request.user!);
+    const { credentials, missing } = cloudflareEnv(process.env);
+    if (!credentials) throw badRequest('PROVIDER_NOT_CONFIGURED', `Set ${missing.join(' and ')} on the server`);
+    try {
+      const { models } = await createProvider('cloudflare', { ...credentials, fetchImpl: app.aiFetch }).testConnection();
+      return { ok: true, models };
+    } catch (error) {
+      throw badRequest('PROVIDER_TEST_FAILED', error instanceof ProviderError ? error.message : 'Could not reach Cloudflare.');
+    }
   });
 
   app.post('/ai-connections', { preHandler: app.authenticate }, async (request, reply) => {
@@ -23,7 +49,11 @@ export async function aiConnectionRoutes(app: FastifyInstance): Promise<void> {
     const userId = request.user!.id;
     const ciphertext = encryptConnectionSecret(body.apiKey, app.config);
     const last4 = connectionKeyLast4(body.apiKey);
-    const baseUrl = body.baseUrl && body.baseUrl.length > 0 ? body.baseUrl : PROVIDER_CATALOG[body.provider].baseUrl;
+    if (body.provider === 'cloudflare' && !body.accountId) {
+      throw badRequest('ACCOUNT_ID_REQUIRED', 'Enter your Cloudflare account ID');
+    }
+    const baseUrl =
+      body.provider === 'cloudflare' ? cloudflareBaseUrl(body.accountId!) : body.baseUrl || PROVIDER_CATALOG[body.provider].baseUrl;
     if (!baseUrl) throw badRequest('BASE_URL_REQUIRED', 'Enter the base URL of this service');
     const connection = await app.prisma.aiProviderConnection.upsert({
       where: { userId_provider: { userId, provider: body.provider } },

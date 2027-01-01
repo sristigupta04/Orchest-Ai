@@ -5,12 +5,18 @@
  */
 import { PrismaClient, type Prisma } from '@prisma/client';
 import bcrypt from 'bcryptjs';
-import { defaultToolRegistry, MOCK_MODEL } from '@orchestai/shared';
+import { activeRuntimeProvider, cloudflareEnv, defaultToolRegistry, MOCK_MODEL } from '@orchestai/shared';
 import { loadRootEnv } from '@orchestai/shared/env-file';
 
 loadRootEnv();
 
 const prisma = new PrismaClient();
+
+const useCloudflare = activeRuntimeProvider() === 'cloudflare';
+const cloudflare = cloudflareEnv();
+const agentModel = useCloudflare
+  ? { provider: 'cloudflare', model: cloudflare.model }
+  : { provider: 'mock', model: MOCK_MODEL };
 
 async function seedTools(): Promise<void> {
   for (const tool of defaultToolRegistry.list()) {
@@ -36,6 +42,17 @@ async function seedTools(): Promise<void> {
 }
 
 async function seedProviders(): Promise<void> {
+  const setting = {
+    label: 'Cloudflare Workers AI',
+    model: cloudflare.model,
+    apiKeyEnv: 'CLOUDFLARE_API_TOKEN',
+    isDefault: useCloudflare,
+  };
+  await prisma.providerSetting.upsert({
+    where: { provider: 'cloudflare' },
+    create: { provider: 'cloudflare', enabled: true, notes: 'Set CLOUDFLARE_ACCOUNT_ID and CLOUDFLARE_API_TOKEN.', ...setting },
+    update: setting,
+  });
   await prisma.providerSetting.upsert({
     where: { provider: 'mock' },
     create: {
@@ -45,10 +62,10 @@ async function seedProviders(): Promise<void> {
       model: MOCK_MODEL,
       apiKeyEnv: null,
       enabled: true,
-      isDefault: true,
+      isDefault: !useCloudflare,
       notes: 'Deterministic local provider. No credentials or network calls are needed.',
     },
-    update: { isDefault: true },
+    update: { isDefault: !useCloudflare },
   });
   await prisma.providerSetting.upsert({
     where: { provider: 'anthropic' },
@@ -105,16 +122,20 @@ async function main(): Promise<void> {
       data: {
         name: 'General Assistant',
         description:
-          'General-purpose assistant. Uses the mock provider by default so the platform runs without paid API credentials.',
+          'General-purpose assistant.',
         systemPrompt:
           'You are a helpful general-purpose assistant inside OrchestAI. Answer clearly and concisely. Use the web_search tool when the user asks for current web information.',
-        provider: 'mock',
-        model: MOCK_MODEL,
+        ...agentModel,
         temperature: 0.2,
         tools: ['web_search'],
         enabled: true,
       },
     });
+  }
+
+  // An installation seeded before Cloudflare was the default still has this agent on the mock provider.
+  if (useCloudflare && cloudflare.credentials && agent.provider === 'mock') {
+    agent = await prisma.agentProfile.update({ where: { id: agent.id }, data: agentModel });
   }
 
   const existingProject = await prisma.project.findFirst({

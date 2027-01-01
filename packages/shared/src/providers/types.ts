@@ -45,6 +45,8 @@ export interface LlmUsage {
   outputTokens?: number;
   /** Cost reported by the provider. Never calculated. */
   costUsd?: number;
+  /** Cloudflare's own usage unit. */
+  neurons?: number;
 }
 
 export interface LlmResponse {

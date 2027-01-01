@@ -2,20 +2,23 @@
 
 import { useState, type FormEvent } from 'react';
 import { CONNECTABLE_PROVIDERS, PROVIDER_CATALOG, type ConnectableProvider } from '@orchestai/shared/client';
-import { api } from '@/lib/api';
+import { api, getStoredUser } from '@/lib/api';
 import { relativeTime } from '@/lib/format';
 import { useAction, useResource } from '@/lib/useResource';
-import type { AiConnectionDto } from '@/lib/types';
+import type { AiConnectionDto, AiConnectionsResponse } from '@/lib/types';
 import { StatusBadge } from './StatusBadge';
 import { Button, Card, CardHeader, ConfirmDialog, ErrorBanner, Field, Input, LoadingBlock, Modal } from './ui';
 
 export function AiConnections() {
-  const { data, error, reload } = useResource<{ connections: AiConnectionDto[] }>('/ai-connections');
+  const { data, error, reload } = useResource<AiConnectionsResponse>('/ai-connections');
   const [editing, setEditing] = useState<ConnectableProvider | null>(null);
   const [removing, setRemoving] = useState<AiConnectionDto | null>(null);
   const [testing, setTesting] = useState<string | null>(null);
   const [apiKey, setApiKey] = useState('');
   const [baseUrl, setBaseUrl] = useState('');
+  const [accountId, setAccountId] = useState('');
+  const [sharedResult, setSharedResult] = useState('');
+  const isPlatformAdmin = getStoredUser()?.role === 'admin';
   const save = useAction();
   const test = useAction();
   const remove = useAction();
@@ -29,13 +32,23 @@ export function AiConnections() {
     await reload();
   };
 
+  const testShared = async () => {
+    setTesting('shared');
+    setSharedResult('');
+    await test.run(async () => {
+      const { models } = await api<{ models: string[] }>('/ai-connections/shared/test', { method: 'POST' });
+      setSharedResult(`Works. ${models.length} models found.`);
+    });
+    setTesting(null);
+  };
+
   const onSave = async (event: FormEvent) => {
     event.preventDefault();
     let savedId = '';
     const done = await save.run(async () => {
       const response = await api<{ connection: AiConnectionDto }>('/ai-connections', {
         method: 'POST',
-        body: { provider: editing, apiKey, baseUrl },
+        body: { provider: editing, apiKey, ...(editing === 'cloudflare' ? { accountId: accountId.trim() } : { baseUrl }) },
       });
       savedId = response.connection.id;
     });
@@ -56,6 +69,26 @@ export function AiConnections() {
         {test.error && <ErrorBanner message={`Connection test failed: ${test.error}`} />}
         {!data && !error && <LoadingBlock />}
         {data && (
+          <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-slate-200 bg-slate-50 p-4">
+            <div className="min-w-0 flex-1">
+              <p className="text-sm font-semibold text-slate-900">Shared Cloudflare Workers AI</p>
+              <p className="mt-1 break-words text-xs text-slate-600">
+                {data.shared.configured
+                  ? `Set on the server. Everyone can use it, and everyone shares its free daily allowance. Default model: ${data.shared.model}.`
+                  : `Not set up. ${data.shared.missing.join(' and ')} must be set on the server.`}
+              </p>
+              <p role="status" className="text-xs text-emerald-700">
+                {sharedResult}
+              </p>
+            </div>
+            {data.shared.configured && isPlatformAdmin && (
+              <Button size="sm" variant="secondary" loading={testing === 'shared'} onClick={() => void testShared()}>
+                Test shared account
+              </Button>
+            )}
+          </div>
+        )}
+        {data && (
           <ul className="divide-y divide-slate-100">
             {CONNECTABLE_PROVIDERS.map((provider) => {
               const info = PROVIDER_CATALOG[provider];
@@ -74,7 +107,9 @@ export function AiConnections() {
                               ? `Tested ${relativeTime(connection.lastTestedAt)}, ${connection.models.length} models found.`
                               : 'Not tested yet.'
                           }`
-                        : info.help}
+                        : provider === 'cloudflare' && data.shared.configured
+                          ? 'Optional. Connect your own account to use your own free allowance instead of the shared one.'
+                          : info.help}
                     </p>
                   </div>
                   <div className="flex gap-2">
@@ -98,6 +133,7 @@ export function AiConnections() {
                       variant="secondary"
                       onClick={() => {
                         setApiKey('');
+                        setAccountId(/accounts\/([0-9a-f]{32})\//i.exec(connection?.baseUrl ?? '')?.[1] ?? '');
                         setBaseUrl(connection?.baseUrl ?? info.baseUrl ?? '');
                         setEditing(provider);
                       }}
@@ -129,7 +165,7 @@ export function AiConnections() {
         }
       >
         <form id="connection-form" onSubmit={(event) => void onSave(event)} className="space-y-4">
-          <Field label="API key" htmlFor="connection-key">
+          <Field label={editing === 'cloudflare' ? 'API token' : 'API key'} htmlFor="connection-key">
             <Input
               id="connection-key"
               type="password"
@@ -140,9 +176,15 @@ export function AiConnections() {
               autoFocus
             />
           </Field>
-          <Field label="Base URL" htmlFor="connection-url" hint="Change this only for a gateway or a custom service.">
-            <Input id="connection-url" value={baseUrl} onChange={(event) => setBaseUrl(event.target.value)} required />
-          </Field>
+          {editing === 'cloudflare' ? (
+            <Field label="Account ID" htmlFor="connection-account" hint="In the Cloudflare dashboard: Workers AI, then Use REST API.">
+              <Input id="connection-account" value={accountId} onChange={(event) => setAccountId(event.target.value)} required />
+            </Field>
+          ) : (
+            <Field label="Base URL" htmlFor="connection-url" hint="Change this only for a gateway or a custom service.">
+              <Input id="connection-url" value={baseUrl} onChange={(event) => setBaseUrl(event.target.value)} required />
+            </Field>
+          )}
           {save.error && <ErrorBanner message={save.error} />}
         </form>
       </Modal>

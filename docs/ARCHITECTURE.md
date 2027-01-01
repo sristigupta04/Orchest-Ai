@@ -101,9 +101,9 @@ The engine has no RabbitMQ dependency, so it is tested directly.
 Each model call goes through `ModelGateway.complete`:
 
 1. Stop if the workspace has reached its monthly token or cost limit.
-2. Make the list of models to try. An agent with a fixed provider uses its model, then its fallbacks. An agent set to `auto` uses the workspace route for the kind of task, then the `general` route.
+2. Make the list of models to try. An agent with a fixed provider uses its model, then its fallbacks. An agent set to `auto` uses the workspace route for the kind of task, then the `general` route. Without any route it uses the default Cloudflare model.
 3. Move a provider to the end if its last three calls in five minutes all failed.
-4. Try each model in order, with the keys of the person who started the run.
+4. Try each model in order, with the keys of the person who started the run. For Cloudflare, the server's shared account is used when that person has not connected their own.
 5. Save a `UsageRecord` for each call, including failed ones. Reported and estimated cost are separate columns.
 
 The mock provider is used only when an agent is set to it.
@@ -129,7 +129,7 @@ team run:  plan ──► approval ──► start ready steps ──► all don
 
 - `mock` — deterministic, no network. Requests `web_search` when the task text matches search intent (`Search: ...`, `search for ...`, `look up ...`) and the tool is offered; otherwise answers directly. After a tool result it returns a summary.
 - `anthropic`: Messages API, including gateways with the same format.
-- `openai`, `gemini`, `openrouter`, `custom`: OpenAI-compatible chat completions. `packages/shared/src/catalog.ts` lists the base URLs.
+- `cloudflare`, `openai`, `gemini`, `openrouter`, `custom`: OpenAI-compatible chat completions. `packages/shared/src/catalog.ts` lists the base URLs.
 
 HTTP 429, 5xx and network errors are retryable. Other 4xx errors are permanent.
 

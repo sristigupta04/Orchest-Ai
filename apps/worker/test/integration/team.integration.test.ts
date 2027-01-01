@@ -35,6 +35,7 @@ describe('model gateway and team runs (PostgreSQL)', () => {
     kind?: string;
     agents?: string[];
     description?: string;
+    env?: Record<string, string>;
   }) {
     const user = await prisma.user.create({ data: { email: 'u@example.com', name: 'U', passwordHash: 'x' } });
     const project = await prisma.project.create({
@@ -86,7 +87,7 @@ describe('model gateway and team runs (PostgreSQL)', () => {
     });
     const engine = new OrchestrationEngine({
       prisma,
-      env: { CONNECTION_ENCRYPTION_KEY: TEST_ENCRYPTION_KEY },
+      env: { CONNECTION_ENCRYPTION_KEY: TEST_ENCRYPTION_KEY, ...options.env },
       enqueue: async (job) => void jobs.push(job),
       fetchImpl: (async (_url: unknown, init?: RequestInit) => {
         const body = JSON.parse(String(init?.body)) as ChatBody;
@@ -161,10 +162,21 @@ describe('model gateway and team runs (PostgreSQL)', () => {
       expect(requests.map((request) => request.model)).toEqual(['coder']);
     });
 
-    it('fails clearly when an automatic agent has no route, and never uses the mock provider', async () => {
+    it('uses the shared Cloudflare account and default model when an automatic agent has no route', async () => {
+      const t = await setup({
+        provider: 'auto',
+        model: 'auto',
+        env: { CLOUDFLARE_ACCOUNT_ID: 'a'.repeat(32), CLOUDFLARE_API_TOKEN: 'token', CLOUDFLARE_MODEL: '@cf/test/model' },
+      });
+      expect((await t.start()).status).toBe('completed');
+      expect(requests.map((request) => request.model)).toEqual(['@cf/test/model']);
+      expect(await prisma.usageRecord.findMany({ select: { provider: true, ok: true } })).toEqual([{ provider: 'cloudflare', ok: true }]);
+    });
+
+    it('fails clearly when Cloudflare is not set up, and never uses the mock provider', async () => {
       const t = await setup({ provider: 'auto', model: 'auto' });
       expect((await t.start()).status).toBe('failed');
-      expect((await t.read()).error).toContain('no route');
+      expect((await t.read()).error).toContain('CLOUDFLARE_ACCOUNT_ID and CLOUDFLARE_API_TOKEN');
       expect(requests).toHaveLength(0);
     });
 

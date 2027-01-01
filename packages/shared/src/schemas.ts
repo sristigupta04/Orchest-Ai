@@ -76,6 +76,12 @@ export const createAiConnectionSchema = z.object({
     .max(500)
     .optional()
     .or(z.literal('')),
+  /** Cloudflare only. The base URL is built from it. */
+  accountId: z
+    .string()
+    .trim()
+    .regex(/^[0-9a-f]{32}$/i, 'The account ID is 32 letters (a to f) and numbers')
+    .optional(),
   apiKey: z.string().trim().min(8, 'API key is too short').max(500),
   defaultModel: z.string().trim().max(120).optional().default(''),
 });

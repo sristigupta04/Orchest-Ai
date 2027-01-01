@@ -3,6 +3,7 @@
 ## Unreleased (V2, phases 1 to 6)
 
 ### Added
+- Cloudflare Workers AI as the default provider, set with environment variables, and a counter for its free daily allowance.
 - Workspaces, five roles, invitation links and an audit trail.
 - Tool rules per workspace.
 - Gemini, OpenRouter and custom OpenAI-compatible providers.

@@ -81,6 +81,8 @@ model UsageRecord {
   reportedCostUsd  Float?
   /// Cost calculated from a price the workspace entered. Null when no price is known.
   estimatedCostUsd Float?
+  /// Cloudflare's own usage unit, as returned by Workers AI. Null for other providers.
+  neurons          Float?
   createdAt        DateTime  @default(now())
 
   @@index([workspaceId, createdAt])

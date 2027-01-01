@@ -1,6 +1,8 @@
 import type { AgentProfile, AgentRun, PrismaClient, Project, Task } from '@prisma/client';
 import {
+  activeRuntimeProvider,
   classifyTask,
+  cloudflareEnv,
   createProvider,
   modelChoiceSchema,
   preferHealthy,
@@ -48,7 +50,7 @@ export class ModelGateway {
     if (candidates.length === 0) {
       throw new ProviderError(
         'PROVIDER_NOT_CONFIGURED',
-        'PROVIDER_NOT_CONFIGURED: this agent uses automatic routing, but the workspace has no route for it. Add one on the Models page.',
+        'PROVIDER_NOT_CONFIGURED: this agent uses automatic routing, but the workspace has no route and the installation has no default model. Add a route on the Models page.',
       );
     }
     const errors: ProviderError[] = [];
@@ -76,7 +78,7 @@ export class ModelGateway {
           await this.deps.log(
             run.id,
             'warn',
-            `${candidate.provider}/${candidate.model} failed: ${error.message}. Trying ${next.provider}/${next.model}.`,
+            `${candidate.provider}/${candidate.model} failed: ${error.message.replace(/\.$/, '')}. Trying ${next.provider}/${next.model}.`,
             { code: error.code },
           );
         }
@@ -93,6 +95,9 @@ export class ModelGateway {
       routes: routes.map((route) => ({ ...route, provider: route.provider as ProviderName })),
       taskClass: classifyTask(`${run.task.title}\n${run.task.description}`),
     });
+    if (candidates.length === 0 && activeRuntimeProvider(this.deps.env) === 'cloudflare') {
+      return [{ provider: 'cloudflare' as const, model: cloudflareEnv(this.deps.env).model, reason: 'default model of this installation' }];
+    }
     if (candidates.length < 2) return candidates;
     const unhealthy = new Set<string>();
     for (const provider of new Set(candidates.map((candidate) => candidate.provider))) {
@@ -116,6 +121,14 @@ export class ModelGateway {
       where: { userId_provider: { userId, provider: name } },
     });
     if (!connection) {
+      if (name === 'cloudflare') {
+        const { credentials, missing } = cloudflareEnv(env);
+        if (credentials) return createProvider(name, { env, fetchImpl, ...credentials });
+        throw new ProviderError(
+          'PROVIDER_NOT_CONFIGURED',
+          `PROVIDER_NOT_CONFIGURED: Cloudflare Workers AI is not set up. Set ${missing.join(' and ')} on the server, or connect your own account in Settings.`,
+        );
+      }
       throw new ProviderError(
         'PROVIDER_NOT_CONFIGURED',
         `PROVIDER_NOT_CONFIGURED: the person who started this task has no "${name}" AI connection. Add one in Settings.`,
@@ -197,6 +210,7 @@ export class ModelGateway {
         latencyMs,
         ok: response !== null,
         errorCode: errorCode ?? null,
+        neurons: response?.usage?.neurons ?? null,
         reportedCostUsd: response?.usage?.costUsd ?? null,
         estimatedCostUsd:
           response && price

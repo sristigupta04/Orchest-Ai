@@ -564,8 +564,8 @@ describe('OrchestAI API integration', () => {
       const response = await app.inject({ method: 'GET', url: '/providers', headers: auth(tokenA) });
       expect(response.statusCode).toBe(200);
       const body = response.json();
-      expect(body.activeRuntimeProvider).toBe('mock');
-      expect(body.providers.map((provider: { name: string }) => provider.name)).toEqual(['mock', 'anthropic', 'openai']);
+      expect(body.activeRuntimeProvider).toBe('cloudflare');
+      expect(body.providers.map((provider: { name: string }) => provider.name)).toEqual(['cloudflare', 'mock', 'anthropic', 'openai']);
       expect(body.providers.find((provider: { name: string }) => provider.name === 'anthropic').configured).toBe(
         false,
       );

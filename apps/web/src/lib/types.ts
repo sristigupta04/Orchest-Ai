@@ -80,6 +80,12 @@ export interface AiConnectionDto {
   lastTestedAt: string | null;
 }
 
+export interface AiConnectionsResponse {
+  connections: AiConnectionDto[];
+  /** Cloudflare account set on the server and shared by everyone. */
+  shared: { provider: 'cloudflare'; configured: boolean; missing: string[]; model: string };
+}
+
 export interface TaskDto {
   id: string;
   projectId: string;

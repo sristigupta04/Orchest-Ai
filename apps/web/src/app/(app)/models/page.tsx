@@ -77,7 +77,7 @@ function Routes({ data, connections, editable }: { data: ModelSettings; connecti
     <Card>
       <CardHeader
         title="Automatic routing"
-        description="Agents set to Automatic use the first model here that works. The kind of task is decided by words in its title and instructions. Each run's log says which model was chosen and why."
+        description="Agents set to Automatic use the first model here that works. Without any models here, they use the default Cloudflare model. The kind of task is decided by words in its title and instructions. Each run's log says which model was chosen and why."
       />
       <div className="space-y-5 p-5">
         {TASK_CLASSES.map((taskClass) => (

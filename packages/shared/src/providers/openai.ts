@@ -24,6 +24,21 @@ export interface OpenAIProviderOptions {
   allowLocalEndpoints?: boolean;
 }
 
+/** Cloudflare reports its own error codes inside the HTTP error body. */
+function cloudflareError(text: string): ProviderError | null {
+  const code = /"(?:internal_?)?code"\s*:\s*"?(\d+)/i.exec(text)?.[1];
+  if (code === '3036' || /daily free allocation/i.test(text)) {
+    return new ProviderError(
+      'PROVIDER_QUOTA_EXHAUSTED',
+      'The free Cloudflare Workers AI allowance for today is used up. It resets at 00:00 UTC.',
+    );
+  }
+  if (code === '5035') {
+    return new ProviderError('PROVIDER_PAID_MODEL', 'This Cloudflare model needs a paid plan. Choose another model.');
+  }
+  return null;
+}
+
 interface OpenAIMessage {
   role: 'system' | 'user' | 'assistant' | 'tool';
   content: string | null;
@@ -39,12 +54,12 @@ interface OpenAIResponseBody {
       content?: string | null;
       tool_calls?: Array<{
         id?: string;
-        function?: { name?: string; arguments?: string };
+        function?: { name?: string; arguments?: string | Record<string, unknown> };
         extra_content?: Record<string, unknown>;
       }>;
     };
   }>;
-  usage?: { prompt_tokens?: number; completion_tokens?: number; cost?: number };
+  usage?: { prompt_tokens?: number; completion_tokens?: number; cost?: number; neurons?: number };
 }
 
 function toOpenAIMessages(system: string, messages: LlmMessage[], keepExtra: boolean): OpenAIMessage[] {
@@ -176,6 +191,8 @@ export class OpenAIProvider implements LlmProvider {
       }
       if (!response.ok) {
         const text = await response.text().catch(() => '');
+        const known = this.name === 'cloudflare' ? cloudflareError(text) : null;
+        if (known) throw known;
         throw new ProviderError(
           'PROVIDER_HTTP_ERROR',
           `Provider returned HTTP ${response.status}${text ? `: ${text.slice(0, 300)}` : ''}`,
@@ -190,7 +207,9 @@ export class OpenAIProvider implements LlmProvider {
         .map((call, index) => {
           let input: Record<string, unknown> = {};
           try {
-            const parsed = JSON.parse(call.function?.arguments || '{}') as unknown;
+            const raw = call.function?.arguments || '{}';
+            // Some open models behind compatible services return an object instead of JSON text.
+            const parsed = typeof raw === 'string' ? (JSON.parse(raw) as unknown) : raw;
             if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) input = parsed as Record<string, unknown>;
           } catch {
             input = {};
@@ -215,6 +234,7 @@ export class OpenAIProvider implements LlmProvider {
           inputTokens: json.usage?.prompt_tokens,
           outputTokens: json.usage?.completion_tokens,
           ...(typeof json.usage?.cost === 'number' ? { costUsd: json.usage.cost } : {}),
+          ...(typeof json.usage?.neurons === 'number' ? { neurons: json.usage.neurons } : {}),
         },
         provider: this.name,
         model: json.model ?? model,
@@ -222,6 +242,13 @@ export class OpenAIProvider implements LlmProvider {
     } finally {
       clearTimeout(timer);
     }
+  }
+
+  /** Cloudflare has no /models in its compatible API; its own search endpoint lists them. */
+  private modelsUrl(): string {
+    return this.name === 'cloudflare'
+      ? `${this.baseUrl.replace(/\/v1$/, '')}/models/search?task=Text%20Generation&per_page=50`
+      : `${this.baseUrl}/models`;
   }
 
   async testConnection(): Promise<{ ok: true; models: string[] }> {
@@ -233,7 +260,7 @@ export class OpenAIProvider implements LlmProvider {
     try {
       let response: Response;
       try {
-        response = await this.fetchImpl(`${this.baseUrl}/models`, {
+        response = await this.fetchImpl(this.modelsUrl(), {
           method: 'GET',
           headers: { authorization: `Bearer ${this.apiKey}`, accept: 'application/json' },
           signal: controller.signal,
@@ -256,8 +283,13 @@ export class OpenAIProvider implements LlmProvider {
           { retryable: response.status >= 500 || response.status === 429, status: response.status },
         );
       }
-      const json = (await response.json()) as { data?: Array<{ id?: string }> };
-      return { ok: true, models: (json.data ?? []).map((item) => String(item.id ?? '')).filter(Boolean).slice(0, 50) };
+      const json = (await response.json()) as { data?: Array<{ id?: string }>; result?: Array<{ name?: string; properties?: Array<{ property_id?: string; value?: unknown }> }> };
+      // Cloudflare's text category also holds classifiers. Agents need models that can use tools.
+      const canUseTools = json.result?.filter((item) =>
+        item.properties?.some((property) => property.property_id === 'function_calling' && String(property.value) === 'true'),
+      );
+      const names = canUseTools?.map((item) => item.name) ?? json.data?.map((item) => item.id) ?? [];
+      return { ok: true, models: names.map((name) => String(name ?? '')).filter(Boolean).slice(0, 50) };
     } finally {
       clearTimeout(timer);
     }

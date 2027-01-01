@@ -1,6 +1,6 @@
 'use client';
 
-import { CONNECTABLE_PROVIDERS, PROVIDER_CATALOG, type ModelChoice } from '@orchestai/shared/client';
+import { CLOUDFLARE_MODELS, CONNECTABLE_PROVIDERS, DEFAULT_PROVIDER, PROVIDER_CATALOG, type ModelChoice } from '@orchestai/shared/client';
 import type { AiConnectionDto } from '@/lib/types';
 import { Button, Input, Select } from './ui';
 
@@ -62,7 +62,7 @@ export function ModelChoices({
         <Button
           variant="secondary"
           size="sm"
-          onClick={() => onChange([...choices, { provider: connections[0]?.provider ?? 'openai', model: '' }])}
+          onClick={() => onChange([...choices, { provider: connections[0]?.provider ?? DEFAULT_PROVIDER, model: '' }])}
         >
           {addLabel}
         </Button>
@@ -71,7 +71,7 @@ export function ModelChoices({
   );
 }
 
-/** Model name with suggestions from the last successful connection test. */
+/** Model name with suggestions from the last successful connection test, or known free Cloudflare models. */
 export function ModelInput({
   id,
   label,
@@ -89,7 +89,8 @@ export function ModelInput({
   connections: AiConnectionDto[];
   disabled?: boolean;
 }) {
-  const models = connections.find((connection) => connection.provider === provider)?.models ?? [];
+  const tested = connections.find((connection) => connection.provider === provider)?.models ?? [];
+  const models = tested.length === 0 && provider === 'cloudflare' ? CLOUDFLARE_MODELS : tested;
   return (
     <>
       <Input

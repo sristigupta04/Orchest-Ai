@@ -2,7 +2,7 @@
 
 AI agent orchestration platform. Run one agent or a team of agents, and approve plans and sensitive actions before they happen.
 
-**Status:** phases 1 to 6 of the [V2 plan](docs/V2_IMPLEMENTATION_PLAN.md) are built. No real AI provider, search or GitHub account has been tested yet. See [what works and what does not](docs/IMPLEMENTATION_STATUS.md).
+**Status:** phases 1 to 6 of the [V2 plan](docs/V2_IMPLEMENTATION_PLAN.md) are built. Cloudflare Workers AI is tested with real models. Other AI providers, web search and GitHub are not tested live yet. See [what works and what does not](docs/IMPLEMENTATION_STATUS.md).
 
 You create a project, give it a task, and an agent run starts. The worker picks the job from RabbitMQ, calls the configured LLM provider, and pauses the run whenever the agent wants to use a tool that needs human permission (for example `web_search`). A reviewer approves or rejects the action in the approval inbox. A rejected action never runs.
 
@@ -12,7 +12,7 @@ You create a project, give it a task, and an agent run starts. The worker picks 
 - **PostgreSQL + Prisma:** schema, migration, seed data.
 - **RabbitMQ job pipeline:** durable queues, persistent messages, manual acks, retry queue with delay, dead-letter queue, reconnect, graceful shutdown, worker heartbeat. No Redis.
 - **Shared state model:** `queued`, `running`, `awaiting_approval`, `completed`, `failed`, `rejected`, `cancelled` in the database, API, worker and UI.
-- **AI providers:** Anthropic, OpenAI, Gemini, OpenRouter and any OpenAI-compatible service, with your own API key from **Settings**. `mock` gives fixed test answers and needs no key.
+- **AI providers:** Cloudflare Workers AI is the default and has a free daily allowance. You can also connect Anthropic, OpenAI, Gemini, OpenRouter and any OpenAI-compatible service, with your own API key from **Settings**. `mock` gives fixed test answers and needs no key.
 - **Automatic routing:** pick models per kind of task, with fallbacks. Each run's log explains the choice.
 - **Usage and budgets:** tokens, reported cost and estimated cost per model and agent, with monthly limits.
 - **Team runs:** a lead agent makes a plan, a person approves it, steps run in parallel, and the lead combines the results.
@@ -44,6 +44,25 @@ npm install
 npm run setup        # creates .env if needed, starts Postgres + RabbitMQ, migrates and seeds
 ```
 
+### Connect Cloudflare Workers AI
+
+1. In the Cloudflare dashboard, open **Workers AI** and select **Use REST API**.
+2. Create a Workers AI API token and copy the account ID.
+3. Put both in `.env`:
+
+   ```
+   LLM_PROVIDER=cloudflare
+   CLOUDFLARE_ACCOUNT_ID=<your account ID>
+   CLOUDFLARE_API_TOKEN=<your token>
+   ```
+
+4. Run `npm run db:seed`. It moves the sample agent from the mock provider to Cloudflare. Your own agents do not change.
+5. Restart the API and worker. Then open **Settings** and select **Test shared account**.
+
+The free allowance is 10,000 neurons a day for the whole Cloudflare account. The **Usage** page shows how much the workspace used. On the Workers Free plan, calls stop when it is used up. On Workers Paid, Cloudflare charges for more. Everyone who can sign in shares this account, so do not open sign-up to the public with it.
+
+To try the app without any account, set `LLM_PROVIDER=mock` before the first setup, or choose **Mock** on an agent.
+
 Then start the three processes in separate terminals:
 
 ```bash
@@ -72,16 +91,16 @@ These credentials are for local development only. The password is stored as a bc
 ## Try a team run
 
 1. Go to **New task** and choose **A team of agents**.
-2. Write a title and instructions, then start the task. The mock provider works for this.
+2. Write a title and instructions, then start the task. It works with Cloudflare or the mock provider.
 3. Open the run. Approve the plan at the bottom of the page or in **Approvals**.
 4. The steps run and the lead agent writes the final answer.
 
 ## Try the approval flow
 
 1. Create a project (or open **Getting Started**).
-2. Go to **New task**, pick the seeded **General Assistant** agent (mock provider, tool `web_search`).
+2. Go to **New task** and pick the seeded **General Assistant** agent, which can use `web_search`.
 3. Write instructions that start with `Search: <your query>`, for example `Search: AI agent orchestration best practices`.
-4. The mock provider requests `web_search`. The run moves to `awaiting_approval` and the request appears in **Approval inbox**.
+4. The agent requests `web_search`. The run moves to `awaiting_approval` and the request appears in **Approval inbox**.
 5. **Approve:** the API publishes a resume job, the worker executes the real Tavily tool and finishes the run. Without `TAVILY_API_KEY` the tool fails with a clear "not configured" error; the run ends `failed`.
 6. **Reject:** the run ends `rejected`, the tool is never executed, and no job is published.
 
@@ -89,7 +108,7 @@ To use real services:
 
 - `TAVILY_API_KEY` enables the real `web_search` tool.
 
-For a real AI model, open **Settings**, connect a provider with your API key, then choose it on an agent. Keys in `.env` are not used for runs. A Claude or ChatGPT subscription is not an API key.
+To use another AI provider, open **Settings**, connect it with your API key, then choose it on an agent. Apart from Cloudflare, keys in `.env` are not used for runs. A Claude or ChatGPT subscription is not an API key.
 
 ## Scripts (root)
 

@@ -113,7 +113,7 @@ Returns `{ user: { id, email, name, role, createdAt } }`.
 | `PUT` | `/models/routes` | admin | `{ routes: [{ taskClass, choices: [{ provider, model }] }] }`. Replaces all routes |
 | `PUT` | `/models/prices` | admin | `{ prices: [{ provider, model, inputUsdPerMillion, outputUsdPerMillion }] }`. Replaces all prices |
 | `PUT` | `/models/budget` | admin | `{ monthlyTokenLimit, monthlyCostLimitUsd }`. `null` means no limit |
-| `GET` | `/usage?days=` | viewer | 1 to 90 days: `daily`, `byModel`, `byAgent` |
+| `GET` | `/usage?days=` | viewer | 1 to 90 days: `daily`, `byModel`, `byAgent`, `cloudflareToday` |
 
 `taskClass`: `general`, `coding`, `research`, `writing`, `analysis`.
 
@@ -123,8 +123,9 @@ These belong to you, not to a workspace.
 
 | Method | Path | Description |
 | --- | --- | --- |
-| `GET` | `/ai-connections` | Your connections. Only the last four characters of a key are returned |
-| `POST` | `/ai-connections` | `{ provider, apiKey, baseUrl? }`. Replaces an existing one. `custom` needs `baseUrl` |
+| `GET` | `/ai-connections` | Your connections, and `shared`: whether the server's Cloudflare account is ready. Only the last four characters of a key are returned |
+| `POST` | `/ai-connections` | `{ provider, apiKey, baseUrl?, accountId? }`. Replaces an existing one. `custom` needs `baseUrl`. `cloudflare` needs `accountId` |
+| `POST` | `/ai-connections/shared/test` | Platform admin. Tests the server's Cloudflare account |
 | `POST` | `/ai-connections/:id/test` | Checks the key and saves the model list |
 | `DELETE` | `/ai-connections/:id` | Delete |
 
@@ -160,7 +161,7 @@ Deleting a project cascades its tasks, runs, logs, executions and approvals.
 
 ## Agents
 
-The workspace's agents and the built-in agents (`workspaceId: null`, writable only by the platform admin). `provider` is `auto`, `mock`, `anthropic`, `openai`, `gemini`, `openrouter` or `custom`. `fallbacks` is a list of up to three `{ provider, model }`. `tools` must be names registered in the code tool registry.
+The workspace's agents and the built-in agents (`workspaceId: null`, writable only by the platform admin). `provider` is `auto`, `mock`, `cloudflare`, `anthropic`, `openai`, `gemini`, `openrouter` or `custom`. `fallbacks` is a list of up to three `{ provider, model }`. `tools` must be names registered in the code tool registry.
 
 | Method | Path | Description |
 | --- | --- | --- |

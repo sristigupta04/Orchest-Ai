@@ -6,6 +6,7 @@ import {
   OpenAIProvider,
   ProviderError,
   activeRuntimeProvider,
+  cloudflareEnv,
   createProvider,
   getProviderStatuses,
 } from '../src/index.js';
@@ -269,8 +270,9 @@ describe('openai-compatible provider', () => {
 });
 
 describe('provider factory', () => {
-  it('defaults to the mock provider at runtime and needs an explicit key for real providers', () => {
-    expect(activeRuntimeProvider({})).toBe('mock');
+  it('defaults to Cloudflare at runtime and needs an explicit key for real providers', () => {
+    expect(activeRuntimeProvider({})).toBe('cloudflare');
+    expect(activeRuntimeProvider({ LLM_PROVIDER: 'mock' })).toBe('mock');
     expect(activeRuntimeProvider({ LLM_PROVIDER: 'anthropic' })).toBe('anthropic');
     expect(activeRuntimeProvider({ LLM_PROVIDER: 'openai' })).toBe('openai');
     const anthropic = createProvider('anthropic', { env: {} });
@@ -290,6 +292,73 @@ describe('provider factory', () => {
     expect(getProviderStatuses({}).find((status) => status.name === 'anthropic')?.missing).toEqual([
       'API key connection',
     ]);
-    expect(statuses.map((status) => status.name)).toEqual(['mock', 'anthropic', 'openai']);
+    expect(statuses.map((status) => status.name)).toEqual(['cloudflare', 'mock', 'anthropic', 'openai']);
+  });
+});
+
+describe('Cloudflare Workers AI', () => {
+  const accountId = '0123456789abcdef0123456789abcdef';
+  const env = { CLOUDFLARE_ACCOUNT_ID: accountId, CLOUDFLARE_API_TOKEN: 'cf-secret-token' };
+  const ask = { system: '', model: '@cf/google/gemma-4-26b-a4b-it', messages: [{ role: 'user' as const, content: 'hi' }] };
+  const withReply = (status: number, body: unknown) => {
+    const fetchImpl = vi.fn(async (_url: string, _init?: RequestInit) => new Response(JSON.stringify(body), { status }));
+    const provider = createProvider('cloudflare', {
+      ...cloudflareEnv(env).credentials!,
+      fetchImpl: fetchImpl as unknown as typeof fetch,
+    });
+    return { provider, fetchImpl };
+  };
+
+  it('needs a valid account ID and a token, and names what is missing', () => {
+    expect(cloudflareEnv({}).missing).toEqual(['CLOUDFLARE_ACCOUNT_ID', 'CLOUDFLARE_API_TOKEN']);
+    expect(cloudflareEnv({ ...env, CLOUDFLARE_ACCOUNT_ID: '../../other' }).credentials).toBeNull();
+    expect(cloudflareEnv(env).credentials?.baseUrl).toBe(`https://api.cloudflare.com/client/v4/accounts/${accountId}/ai/v1`);
+    expect(JSON.stringify(getProviderStatuses(env))).not.toContain('cf-secret-token');
+  });
+
+  // Reply shapes below were copied from real Workers AI responses.
+  it('reads a tool call and the neurons used', async () => {
+    const { provider, fetchImpl } = withReply(200, {
+      model: ask.model,
+      choices: [
+        {
+          message: {
+            content: null,
+            tool_calls: [{ id: 't1', type: 'function', function: { name: 'web_search', arguments: '{"query": "capital of Peru"}' } }],
+          },
+          finish_reason: 'tool_calls',
+        },
+      ],
+      usage: { prompt_tokens: 71, completion_tokens: 55, neurons: 2.145 },
+    });
+    const response = await provider.complete(ask);
+    expect(response.toolCalls[0]).toMatchObject({ name: 'web_search', input: { query: 'capital of Peru' } });
+    expect(response.usage).toEqual({ inputTokens: 71, outputTokens: 55, neurons: 2.145 });
+    expect(fetchImpl.mock.calls[0][0]).toMatch(/\/ai\/v1\/chat\/completions$/);
+  });
+
+  it('does not retry when the free allowance is used up, but does when Cloudflare is busy', async () => {
+    const error = (code: number, message: string) => ({ errors: [{ message, code }], success: false, result: {}, messages: [] });
+    await expect(
+      withReply(429, error(3036, 'you have used up your daily free allocation of 10,000 neurons')).provider.complete(ask),
+    ).rejects.toMatchObject({ code: 'PROVIDER_QUOTA_EXHAUSTED', retryable: false });
+    await expect(withReply(429, error(3040, 'Capacity temporarily exceeded')).provider.complete(ask)).rejects.toMatchObject({
+      retryable: true,
+    });
+    await expect(withReply(403, error(5035, 'not available on the Workers Free plan')).provider.complete(ask)).rejects.toMatchObject({
+      code: 'PROVIDER_PAID_MODEL',
+      retryable: false,
+    });
+  });
+
+  it('lists only models that can use tools', async () => {
+    const { provider, fetchImpl } = withReply(200, {
+      result: [
+        { name: '@cf/a', properties: [{ property_id: 'function_calling', value: 'true' }] },
+        { name: '@cf/guard', properties: [{ property_id: 'context_window', value: '8000' }] },
+      ],
+    });
+    expect((await provider.testConnection()).models).toEqual(['@cf/a']);
+    expect(fetchImpl.mock.calls[0][0]).toContain(`/accounts/${accountId}/ai/models/search?`);
   });
 });

@@ -13,6 +13,7 @@ interface Day {
 }
 interface Usage {
   days: number;
+  cloudflareToday: { neurons: number; freePerDay: number } | null;
   daily: Day[];
   byModel: Array<ModelUsageDto & { failedCalls: number; averageLatencyMs: number }>;
   byAgent: Array<UsageSums & { agentId: string; agentName: string; calls: number }>;
@@ -56,6 +57,7 @@ export default function UsagePage() {
             <StatCard label="Reported cost" value={formatUsd(sum(data.byModel, 'reportedCostUsd'))} hint="Returned by providers" />
             <StatCard label="Estimated cost" value={formatUsd(sum(data.byModel, 'estimatedCostUsd'))} hint="From prices you entered" />
           </div>
+          {data.cloudflareToday && <FreeAllowance {...data.cloudflareToday} />}
           <DailyTokens days={data.daily} />
           <UsageTable
             title="By model"
@@ -71,6 +73,34 @@ export default function UsagePage() {
         </div>
       )}
     </div>
+  );
+}
+
+function FreeAllowance({ neurons, freePerDay }: { neurons: number; freePerDay: number }) {
+  const percent = Math.min(100, (neurons / freePerDay) * 100);
+  return (
+    <Card>
+      <CardHeader
+        title="Cloudflare free allowance today"
+        description="Used by this workspace. Other workspaces and apps on the same Cloudflare account share the allowance. It resets at 00:00 UTC."
+      />
+      <div className="p-5">
+        <p className="text-sm text-slate-700">
+          <span className="font-semibold text-slate-900">{neurons.toLocaleString(undefined, { maximumFractionDigits: 1 })}</span> of{' '}
+          {freePerDay.toLocaleString()} neurons
+        </p>
+        <div
+          role="progressbar"
+          aria-label="Cloudflare free allowance used today"
+          aria-valuemin={0}
+          aria-valuemax={100}
+          aria-valuenow={Math.round(percent)}
+          className="mt-2 h-2 overflow-hidden rounded-full bg-slate-100"
+        >
+          <div className="h-full rounded-full bg-ocean-600" style={{ width: neurons > 0 ? `max(4px, ${percent}%)` : 0 }} />
+        </div>
+      </div>
+    </Card>
   );
 }
 

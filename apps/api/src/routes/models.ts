@@ -1,6 +1,6 @@
 import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
-import { budgetSchema, modelPricesSchema, modelRoutesSchema } from '@orchestai/shared';
+import { budgetSchema, CLOUDFLARE_FREE_NEURONS, modelPricesSchema, modelRoutesSchema } from '@orchestai/shared';
 import { parseInput } from '../lib/parse.js';
 import { currentWorkspace, recordAudit } from '../services/access.js';
 
@@ -109,7 +109,7 @@ export async function modelRoutes(app: FastifyInstance): Promise<void> {
     const since = new Date(Date.UTC(today.getUTCFullYear(), today.getUTCMonth(), today.getUTCDate() - days + 1));
     const where = { workspaceId, createdAt: { gte: since } };
     const sums = { inputTokens: true, outputTokens: true, reportedCostUsd: true, estimatedCostUsd: true } as const;
-    const [byModel, failures, byAgent, agents, daily] = await Promise.all([
+    const [byModel, failures, byAgent, agents, daily, cloudflare] = await Promise.all([
       app.prisma.usageRecord.groupBy({
         by: ['provider', 'model'],
         where,
@@ -131,12 +131,18 @@ export async function modelRoutes(app: FastifyInstance): Promise<void> {
         FROM "UsageRecord"
         WHERE "workspaceId" = ${workspaceId} AND "createdAt" >= ${since}
         GROUP BY 1 ORDER BY 1`,
+      app.prisma.usageRecord.aggregate({
+        where: { workspaceId, provider: 'cloudflare', createdAt: { gte: new Date(new Date().setUTCHours(0, 0, 0, 0)) } },
+        _sum: { neurons: true },
+        _count: { _all: true },
+      }),
     ]);
     const failed = new Map(failures.map((row) => [`${row.provider}/${row.model}`, row._count._all]));
     const names = new Map(agents.map((agent) => [agent.id, agent.name]));
     const dayRows = new Map(daily.map((row) => [row.day, row]));
     return {
       days,
+      cloudflareToday: cloudflare._count._all > 0 ? { neurons: cloudflare._sum.neurons ?? 0, freePerDay: CLOUDFLARE_FREE_NEURONS } : null,
       daily: Array.from({ length: days }, (_, index) => {
         const day = new Date(since.getTime() + index * 86_400_000).toISOString().slice(0, 10);
         return dayRows.get(day) ?? { day, tokens: 0, calls: 0 };
