@@ -18,7 +18,11 @@ import { createPersonalWorkspace, recordAudit, requireWorkspace, type WorkspaceA
 const INVITATION_TTL_MS = 7 * 24 * 60 * 60 * 1000;
 const memberParams = z.object({ id: z.string().min(1).max(64), userId: z.string().min(1).max(64) });
 const invitationParams = z.object({ id: z.string().min(1).max(64), invitationId: z.string().min(1).max(64) });
-const auditQuery = z.object({ limit: z.coerce.number().int().min(1).max(200).default(50) });
+const auditQuery = z.object({
+  limit: z.coerce.number().int().min(1).max(200).default(50),
+  /** Tool calls are listed apart from changes, because there are many more of them. */
+  kind: z.enum(['changes', 'tool_calls']).default('changes'),
+});
 
 const hashToken = (token: string) => createHash('sha256').update(token).digest('hex');
 
@@ -269,10 +273,15 @@ export async function workspaceRoutes(app: FastifyInstance): Promise<void> {
 
   app.get('/workspaces/:id/audit', auth, async (request) => {
     const { id } = parseInput(idParamSchema, request.params);
-    const { limit } = parseInput(auditQuery, request.query);
+    const { limit, kind } = parseInput(auditQuery, request.query);
     await requireWorkspace(app, request.user!.id, id, 'audit.read');
     const events = await app.prisma.auditEvent.findMany({
-      where: { workspaceId: id },
+      where: {
+        workspaceId: id,
+        ...(kind === 'tool_calls'
+          ? { action: { startsWith: 'tool_call.' } }
+          : { NOT: { action: { startsWith: 'tool_call.' } } }),
+      },
       orderBy: { createdAt: 'desc' },
       take: limit,
     });

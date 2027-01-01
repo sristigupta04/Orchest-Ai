@@ -1,3 +1,5 @@
+import type { ZodTypeAny } from 'zod';
+
 export type ToolEnv = Record<string, string | undefined>;
 
 export class ToolError extends Error {
@@ -60,11 +62,27 @@ export interface ToolResult {
   summary: string;
 }
 
+/** "write" tools change something outside OrchestAI. They always need approval and are never repeated automatically. */
+export type ToolAccess = 'read' | 'write';
+
 export interface OrchestTool {
   name: string;
+  /** Change it when the tool starts doing something else. Older approvals are then no longer valid. */
+  version: string;
+  /** Who maintains the tool. */
+  owner: string;
+  access: ToolAccess;
+  /** The gateway stops waiting after this time. */
+  timeoutMs: number;
+  /** Default number of calls per workspace and hour. */
+  maxPerHour: number;
   description: string;
   /** JSON schema describing the accepted input. */
   inputSchema: Record<string, unknown>;
+  /** Checks the input before anyone is asked for approval. */
+  inputValidator: ZodTypeAny;
+  /** Checks the result before an agent sees it. */
+  outputValidator: ZodTypeAny;
   permissions: string[];
   requiresApproval: boolean;
   enabled: boolean;

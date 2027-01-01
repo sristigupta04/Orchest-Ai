@@ -103,7 +103,7 @@ Returns `{ user: { id, email, name, role, createdAt } }`.
 | `POST` | `/workspaces/:id/invitations` | admin | `{ email, role }` → `201 { invitation, token }`. The token is returned once |
 | `DELETE` | `/workspaces/:id/invitations/:invitationId` | admin | Revoke |
 | `POST` | `/invitations/accept` | - | `{ token }`. Your account email must match |
-| `GET` | `/workspaces/:id/audit?limit=` | admin | Newest first, up to 200 |
+| `GET` | `/workspaces/:id/audit?limit=&kind=` | admin | Newest first, up to 200. `kind` is `changes` (default) or `tool_calls` |
 
 ## Models and usage
 
@@ -258,14 +258,14 @@ Body: `{ "note": "optional" }`.
 ## Tools
 
 ### `GET /tools`
-Returns `{ tools: [ { name, description, inputSchema, permissions, requiresApproval, enabled, configured, missingConfig } ] }`.
+Returns `{ tools: [ { name, description, inputSchema, permissions, requiresApproval, enabled, maxPerHour, usedLastHour, version, owner, access, timeoutMs, platform, policy, configured, missingConfig } ] }`. `access` is `read` or `write`.
 `configured` reflects the current environment; for `web_search` it is `false` with `missingConfig: ["TAVILY_API_KEY"]` when the key is unset.
 
 ### `PATCH /tools/:name`
-Platform admin only. Body: `{ "enabled"?: boolean, "requiresApproval"?: boolean }` (at least one). Updates the database override; the code registry still supplies the implementation. Returns `{ tool }`. Unknown tool → `404`.
+Platform admin only. Body: `{ "enabled"?: boolean, "requiresApproval"?: boolean, "maxPerHour"?: 1-10000 or null }` (at least one). `null` restores the default of the tool. Turning approval off for a `write` tool → `400 APPROVAL_REQUIRED`. Updates the database override; the code registry still supplies the implementation. Returns `{ tool }`. Unknown tool → `404`.
 
 ### `PATCH /tools/:name/policy`
-Workspace admin. Body: `{ "blocked"?: boolean, "requireApproval"?: boolean }`. Can only make the platform rules stricter.
+Workspace admin. Body: `{ "blocked"?: boolean, "requireApproval"?: boolean, "maxPerHour"?: 1-10000 or null }`. Can only make the platform rules stricter.
 
 ## Providers
 

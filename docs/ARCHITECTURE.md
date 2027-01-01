@@ -78,12 +78,12 @@ The engine has no RabbitMQ dependency, so it is tested directly.
 1. Load run with task and agent; ignore jobs for missing or terminal runs.
 2. Check `cancelRequested` before work starts; finalize as `cancelled` if set.
 3. Take the run's lease (60 s, renewed every 20 s). If another worker holds it, the job waits in the retry queue without using up an attempt. Runs with `kind = team` go to the team runner.
-4. Load effective tools for the agent from the code registry + `ToolDefinition` overrides (`enabled`, `requiresApproval`) + the workspace's `WorkspaceToolPolicy`, which can only add restrictions.
+4. Ask the tool gateway which tools to offer to the model.
 5. **Plan step (first LLM call)** unless `run.plan` already exists. If no tool calls, store output and complete.
 6. **Tool loop** over planned calls:
    - Re-check cancellation and terminal state before each call.
-   - Existing `ToolExecution` (matched by `runId + callId`): continue if `succeeded`; fail on `failed`; finalize rejected on `rejected`; cancelled on `cancelled`; fail interrupted `running` executions; for `awaiting_approval` inspect approval: `pending` → stay paused, `rejected` → finalize rejected, `approved` → execute the tool now.
-   - New call: unknown/disabled tool → fail; `requiresApproval` → create `ToolExecution` + `ApprovalRequest` + set run/task `awaiting_approval` (no tool call); otherwise execute immediately.
+   - Existing `ToolExecution` (matched by `runId + callId`): continue if `succeeded`; on `failed`, continue when the agent can adjust (see Tool gateway), otherwise fail; finalize rejected on `rejected`; cancelled on `cancelled`; fail interrupted `running` executions; for `awaiting_approval` inspect approval: `pending` → stay paused, `rejected` → finalize rejected, `approved` → check the rules again, then execute the approved input.
+   - New call: the gateway checks it. Not allowed → fail. `requiresApproval` → create `ToolExecution` + `ApprovalRequest` + set run/task `awaiting_approval` (no tool call); otherwise execute immediately.
 7. **Final LLM call** with tool results, then complete the run and store output (`content`, `provider`, `model`, `usage`, `toolCalls`).
 
 `run.plan` and `callId` make approval resumption deterministic: after approval, the worker does not call the model again for planning and does not re-execute tools that already succeeded.
@@ -94,7 +94,7 @@ The engine has no RabbitMQ dependency, so it is tested directly.
 - A rejection finalizes the run as `rejected`, marks the execution `rejected`, never executes the tool, and publishes no job.
 - One worker at a time processes a run.
 - Duplicate or late jobs are ignored for terminal runs; the tool runs at most once per `runId + callId`.
-- Tool failures fail the run immediately (no silent fallback, no fabricated output).
+- Tool failures fail the run (no silent fallback, no fabricated output). Exceptions: invalid input and a reached hourly limit are reported to the agent, which can adjust.
 
 ## Model gateway (`apps/worker/src/gateway.ts`)
 
@@ -133,6 +133,27 @@ team run:  plan ──► approval ──► start ready steps ──► all don
 - `cloudflare`, `openai`, `gemini`, `openrouter`, `custom`: OpenAI-compatible chat completions. `packages/shared/src/catalog.ts` lists the base URLs.
 
 HTTP 429, 5xx and network errors are retryable. Other 4xx errors are permanent.
+
+## Tool gateway (`apps/worker/src/tool-gateway.ts`)
+
+Every tool call goes through `ToolGateway`. It reads the rules from the database for each call, so changes also apply to runs in progress.
+
+Before a call (and again after approval):
+
+1. The tool exists and is still on the agent's list → otherwise `TOOL_NOT_ALLOWED`.
+2. The platform and the workspace allow it → `TOOL_DISABLED`.
+3. The person who started the run may still create tasks in the workspace → `TOOL_NOT_PERMITTED`.
+4. The tool version is the one that was approved → `TOOL_CHANGED`.
+5. The input is valid → `TOOL_INVALID_INPUT`. This happens before anyone is asked for approval. The checked input is stored with the approval, and exactly that input runs.
+6. The workspace is below its calls per hour → `TOOL_RATE_LIMITED`. Starting a call counts it under a database lock, so parallel workers cannot pass the limit together.
+
+During and after a call:
+
+- The gateway stops waiting after the tool's `timeoutMs` → `TOOL_TIMEOUT`.
+- The result must match the tool's output schema → `TOOL_INVALID_OUTPUT`, and stay below 1,000,000 characters → `TOOL_OUTPUT_TOO_LARGE`. Secrets are removed.
+- Each call writes an audit event (`tool_call.succeeded`, `.failed` or `.refused`) without the input or result.
+
+Each tool declares `access`. A `write` tool changes something outside OrchestAI. It always needs approval, whatever the rules say, and is never repeated automatically. All tools that exist today are `read`; the write rules are covered by tests with a test tool. `effectiveToolRules` in the shared package combines tool, platform and workspace rules for both the API and the worker.
 
 ## Tools
 

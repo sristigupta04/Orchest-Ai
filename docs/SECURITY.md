@@ -27,7 +27,11 @@ The **platform admin** (the first account) also controls built-in agents and the
 
 ## Agents and tools
 
-- A tool that needs approval never runs before a person approves it. The rules are checked again after approval, so a tool blocked in the meantime does not run.
+- A tool that needs approval never runs before a person approves it. The rules are checked again after approval, so a tool blocked in the meantime does not run. Only the approved input runs.
+- Tools that change something outside OrchestAI always need approval and are never repeated automatically. No such tool exists yet.
+- A run loses its tools when the person who started it is removed from the workspace or can no longer create tasks.
+- Each tool has a limit per workspace and hour. Deleting a project also removes its calls from that count.
+- Every tool call is in the audit trail with the person, agent, approver and outcome, but without its input or result.
 - Workspace rules can make platform rules stricter, never looser.
 - No agent in a team starts before the plan is approved.
 - Tool results and the results of other agents are marked as data in the prompt. This lowers the risk of prompt injection but does not remove it. Approvals are the real protection.

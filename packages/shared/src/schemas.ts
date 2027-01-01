@@ -137,10 +137,14 @@ export const approvalDecisionSchema = z.object({
   note: z.string().trim().max(2000).optional().default(''),
 });
 
+/** null removes the limit that was set here. */
+const toolLimitSchema = z.number().int().min(1).max(10000).nullable().optional();
+
 export const updateToolSchema = z
   .object({
     enabled: z.boolean().optional(),
     requiresApproval: z.boolean().optional(),
+    maxPerHour: toolLimitSchema,
   })
   .refine((value) => Object.keys(value).length > 0, { message: 'Provide at least one field to update' });
 
@@ -174,7 +178,7 @@ export const inviteMemberSchema = z.object({ email: emailSchema, role: workspace
 export const updateMemberSchema = z.object({ role: workspaceRoleSchema });
 export const acceptInvitationSchema = z.object({ token: z.string().trim().min(20).max(200) });
 export const toolPolicySchema = z
-  .object({ blocked: z.boolean().optional(), requireApproval: z.boolean().optional() })
+  .object({ blocked: z.boolean().optional(), requireApproval: z.boolean().optional(), maxPerHour: toolLimitSchema })
   .refine((value) => Object.keys(value).length > 0, { message: 'Provide at least one field to update' });
 
 export const modelRoutesSchema = z.object({

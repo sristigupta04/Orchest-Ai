@@ -14,6 +14,22 @@ export const webSearchInputSchema = z.object({
   timeRange: z.enum(['day', 'week', 'month', 'year']).optional().catch(undefined),
 });
 
+const webSearchOutputSchema = z.object({
+  provider: z.literal('tavily'),
+  query: z.string(),
+  answer: z.string().nullable(),
+  results: z.array(
+    z.object({
+      title: z.string(),
+      url: z.string(),
+      snippet: z.string(),
+      score: z.number().nullable(),
+      publishedDate: z.string().nullable(),
+    }),
+  ),
+  note: z.string().optional(),
+});
+
 export type WebSearchInput = z.infer<typeof webSearchInputSchema>;
 
 export interface TavilyResult {
@@ -58,6 +74,13 @@ function truncate(text: string, max: number): string {
  */
 export const webSearchTool: OrchestTool = {
   name: WEB_SEARCH_TOOL_NAME,
+  version: '1',
+  owner: 'OrchestAI',
+  access: 'read',
+  timeoutMs: 60000,
+  maxPerHour: 30,
+  inputValidator: webSearchInputSchema,
+  outputValidator: webSearchOutputSchema,
   description:
     'Search the public web and return ranked results with titles, URLs and short snippets. When the question is about news, announcements or a recent period, always set topic to "news" and timeRange to that period; those results include their publication date.',
   inputSchema: {

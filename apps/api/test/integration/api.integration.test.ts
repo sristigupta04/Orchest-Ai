@@ -47,7 +47,6 @@ describe('OrchestAI API integration', () => {
   const auth = (token: string) => ({ authorization: `Bearer ${token}` });
 
   beforeAll(async () => {
-    delete process.env.TAVILY_API_KEY;
     prepareTestDatabase();
     prisma = createTestPrisma();
     await resetDatabase(prisma);

@@ -132,6 +132,30 @@ describe('workspaces and roles', () => {
     await t.prisma.toolDefinition.update({ where: { name: 'web_search' }, data: { requiresApproval: true } });
     const relaxed = await admin.call('PATCH', '/tools/web_search/policy', { requireApproval: false }, team);
     expect(relaxed.body.tool.requiresApproval).toBe(true);
+
+    const limit = (maxPerHour: number | null) => admin.call('PATCH', '/tools/web_search/policy', { maxPerHour }, team);
+    expect((await limit(5)).body.tool.maxPerHour).toBe(5);
+    expect((await limit(9999)).body.tool.maxPerHour).toBe(30);
+    expect((await limit(0)).status).toBe(400);
+    expect((await limit(null)).body.tool).toMatchObject({ maxPerHour: 30, policy: { maxPerHour: null } });
+  });
+
+  it('lists tool calls apart from changes, and only for people who may read the audit trail', async () => {
+    await t.prisma.auditEvent.create({
+      data: {
+        workspaceId: team,
+        actorUserId: 'u',
+        actorEmail: 'u@example.com',
+        action: 'tool_call.succeeded',
+        targetType: 'tool',
+        targetId: 'web_search',
+      },
+    });
+    const actions = async (query: string) =>
+      (await admin.call('GET', `/workspaces/${team}/audit${query}`)).body.events.map((event: { action: string }) => event.action);
+    expect(await actions('?kind=tool_calls')).toEqual(['tool_call.succeeded']);
+    expect(await actions('')).not.toContain('tool_call.succeeded');
+    expect((await member.call('GET', `/workspaces/${team}/audit?kind=tool_calls`)).status).toBe(403);
   });
 
   it('makes built-in agents readable by all and writable only by the platform admin', async () => {

@@ -16,6 +16,28 @@ export const githubReadFileInputSchema = z.object({
   endLine: z.number().int().min(1).optional(),
 });
 
+const githubListFilesOutputSchema = z.object({
+  repo: z.string(),
+  ref: z.string(),
+  entries: z.array(
+    z.object({
+      path: z.string(),
+      type: z.enum(['file', 'dir', 'symlink', 'submodule']),
+      size: z.number().nullable(),
+    }),
+  ),
+});
+
+const githubReadFileOutputSchema = z.object({
+  repo: z.string(),
+  ref: z.string(),
+  path: z.string(),
+  totalLines: z.number(),
+  startLine: z.number(),
+  endLine: z.number(),
+  content: z.string(),
+});
+
 function requireGitHub(context: ToolExecutionContext) {
   if (!context.github) {
     throw new ToolError(
@@ -28,6 +50,13 @@ function requireGitHub(context: ToolExecutionContext) {
 
 export const githubListFilesTool: OrchestTool = {
   name: GITHUB_LIST_FILES_TOOL_NAME,
+  version: '1',
+  owner: 'OrchestAI',
+  access: 'read',
+  timeoutMs: 60000,
+  maxPerHour: 300,
+  inputValidator: githubListFilesInputSchema,
+  outputValidator: githubListFilesOutputSchema,
   description:
     'List files and directories in the selected GitHub repository at a git ref (branch, tag or commit SHA). Read-only.',
   inputSchema: {
@@ -63,6 +92,13 @@ export const githubListFilesTool: OrchestTool = {
 
 export const githubReadFileTool: OrchestTool = {
   name: GITHUB_READ_FILE_TOOL_NAME,
+  version: '1',
+  owner: 'OrchestAI',
+  access: 'read',
+  timeoutMs: 60000,
+  maxPerHour: 300,
+  inputValidator: githubReadFileInputSchema,
+  outputValidator: githubReadFileOutputSchema,
   description:
     'Read a text file from the selected GitHub repository at a git ref and return numbered lines. Read-only.',
   inputSchema: {

@@ -12,7 +12,7 @@ Last checked: 2027-01-01. States: **Done** (built and tested), **Partial**, **Mi
 | 4 | Model gateway, routing, usage, budgets | Done | Live with Cloudflare Workers AI. Other providers need a live check |
 | 5 | Planner | Done | Live: three real plans, all valid |
 | 6 | Multi-agent runs | Done | Live. See the comparison below |
-| 7 | Tool gateway | Partial | Workspace tool rules exist. Rate limits per tool and argument checks at one central point do not |
+| 7 | Tool gateway | Done | One checkpoint for every tool call. All current tools only read, so the rules for changes are tested with a test tool only |
 | 8 | Skills | Missing | |
 | 9 | MCP | Missing | |
 | 10 | Plugins | Missing | |
@@ -31,6 +31,7 @@ Last checked: 2027-01-01. States: **Done** (built and tested), **Partial**, **Mi
 | Invitations | `/invitations/accept` | Workspace, `/invite` | `routes/workspaces.ts` |
 | Audit trail | `/workspaces/:id/audit` | Workspace | `services/access.ts` |
 | Tool rules per workspace | `/tools/:name/policy` | Tool registry | `routes/tools.ts` |
+| Tool gateway: checks, limits per hour, timeouts, audit | `/tools`, `/workspaces/:id/audit?kind=tool_calls` | Tool registry | `worker/src/tool-gateway.ts`, `shared/src/tools/rules.ts` |
 | Run leases | - | - | `worker/src/engine.ts` |
 | Cloudflare Workers AI, the default provider | `/ai-connections`, `/ai-connections/shared/test` | Settings, Usage | `shared/src/providers/index.ts` |
 | Providers: Anthropic, OpenAI, Gemini, OpenRouter, custom | `/ai-connections` | Settings | `shared/src/catalog.ts` |
@@ -44,14 +45,15 @@ Last checked: 2027-01-01. States: **Done** (built and tested), **Partial**, **Mi
 - `20270101090000_workspaces_rbac`: moves each user's V1 projects into a personal workspace. V1 agents become built-in agents. Tested on a database with V1 rows.
 - `20270102090000_model_gateway_and_team_runs`: only adds tables and columns.
 - `20270103090000_usage_neurons`: adds one column for Cloudflare's usage unit.
+- `20270104090000_tool_gateway`: adds columns for limits, tool version and error code, and replaces one index.
 
 ## Test evidence
 
 | Suite | Tests | Uses |
 | --- | --- | --- |
 | Shared | 77 | No infrastructure |
-| API | 48 | Real PostgreSQL, fake job queue |
-| Worker | 32 | Real PostgreSQL and RabbitMQ, fake network replies |
+| API | 49 | Real PostgreSQL, fake job queue |
+| Worker | 40 | Real PostgreSQL and RabbitMQ, fake network replies |
 
 A browser run on the real local stack (web, API, worker, PostgreSQL, RabbitMQ) covered: sign in, team creation, AI connection, routing with a failing first model, team plan, invitation of a second person, approval by that person, completion, usage and audit trail. The AI in that run was the mock provider and a local stand-in server. The script is not part of the repository.
 
@@ -69,7 +71,7 @@ One agent compared with a team, on three tasks with Gemma 4 26B:
 
 This is one try per task, with several running at the same time, so the times are rough. Both email answers also invented a promise: that customers can still order at the old price this month.
 
-**Tavily web search: verified on 2027-01-01** with real searches by one agent and by a team. The first runs gave outdated answers, because the model assumed it was 2024 and did not believe the search results. Agents now get today's date and rules for using results. The repo rate and news answers after the change were compared with the search results and matched. Not seen live: the error for a used-up search limit.
+**Tavily web search: verified on 2027-01-01** with real searches by one agent and by a team. The first runs gave outdated answers, because the model assumed it was 2024 and did not believe the search results. Agents now get today's date and rules for using results. The repo rate and news answers after the change were compared with the search results and matched. With the hourly limit reached, three real runs finished and said what they could not check. Not seen live: the error for a used-up Tavily account.
 
 Not verified, because each needs a credential that is not available:
 

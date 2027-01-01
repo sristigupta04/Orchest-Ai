@@ -1,19 +1,24 @@
 'use client';
 
 import { useCallback, useEffect, useState } from 'react';
+import Link from 'next/link';
 import { api, errorMessage, getStoredUser } from '@/lib/api';
 import type { ToolInfoDto } from '@/lib/types';
 import {
+  Button,
   Card,
   CardHeader,
   EmptyState,
   ErrorBanner,
+  Input,
   JsonBlock,
   LoadingBlock,
   PageHeader,
 } from '@/components/ui';
 import { useWorkspace } from '@/components/workspace';
 import { StatusBadge } from '@/components/StatusBadge';
+import { formatDate } from '@/lib/format';
+import { useResource } from '@/lib/useResource';
 
 function Rule({
   label,
@@ -42,8 +47,101 @@ function Rule({
   );
 }
 
+/** Empty means no limit of its own. */
+function LimitRule({
+  label,
+  value,
+  placeholder,
+  disabled,
+  onSave,
+}: {
+  label: string;
+  value: number | null;
+  placeholder: number;
+  disabled: boolean;
+  onSave: (value: number | null) => void;
+}) {
+  const saved = value === null ? '' : String(value);
+  const [text, setText] = useState(saved);
+  useEffect(() => setText(saved), [saved]);
+  return (
+    <form
+      className="flex flex-wrap items-center gap-2 text-sm text-slate-700"
+      onSubmit={(event) => {
+        event.preventDefault();
+        onSave(text === '' ? null : Number(text));
+      }}
+    >
+      <label className="flex items-center gap-2 whitespace-nowrap">
+        {label}
+        <Input
+          type="number"
+          min={1}
+          max={10000}
+          step={1}
+          className="w-24"
+          value={text}
+          placeholder={String(placeholder)}
+          disabled={disabled}
+          onChange={(event) => setText(event.target.value)}
+        />
+      </label>
+      {text !== saved && (
+        <Button type="submit" size="sm" disabled={disabled}>
+          Save
+        </Button>
+      )}
+    </form>
+  );
+}
+
+interface ToolCallEvent {
+  id: string;
+  action: string;
+  actorEmail: string;
+  targetId: string;
+  createdAt: string;
+  data: { runId: string; agent: string; code?: string; approvedBy?: string; durationMs?: number };
+}
+
+function RecentCalls({ workspaceId }: { workspaceId: string }) {
+  const { data, error, reload } = useResource<{ events: ToolCallEvent[] }>(
+    `/workspaces/${workspaceId}/audit?kind=tool_calls&limit=50`,
+  );
+  return (
+    <Card>
+      <CardHeader title="Recent tool calls" description="The last 50 calls in this workspace, including refused ones." />
+      {error && <ErrorBanner message={error} onRetry={() => void reload()} />}
+      {!data && !error && <LoadingBlock />}
+      {data?.events.length === 0 && <EmptyState title="No tool calls yet" />}
+      <ul className="max-h-96 divide-y divide-slate-100 overflow-y-auto">
+        {data?.events.map(({ id, action, actorEmail, targetId, createdAt, data: call }) => (
+          <li key={id} className="px-5 py-3 text-sm">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <span className="flex flex-wrap items-center gap-2">
+                <span className="font-mono font-medium text-slate-800">{targetId}</span>
+                <StatusBadge status={action.replace('tool_call.', '')} />
+                <Link href={`/runs/${call.runId}`} className="text-sky-700 hover:underline">
+                  Open run
+                </Link>
+              </span>
+              <span className="text-xs text-slate-500">{formatDate(createdAt)}</span>
+            </div>
+            <p className="mt-1 break-words text-xs text-slate-500">
+              {call.agent}, started by {actorEmail}
+              {call.approvedBy && `, approved by ${call.approvedBy}`}
+              {call.durationMs !== undefined && `, ${(call.durationMs / 1000).toFixed(1)} s`}
+              {call.code && `, ${call.code}`}
+            </p>
+          </li>
+        ))}
+      </ul>
+    </Card>
+  );
+}
+
 export default function ToolsPage() {
-  const { can } = useWorkspace();
+  const { can, workspace } = useWorkspace();
   const canManage = can('tools.manage');
   const isPlatformAdmin = getStoredUser()?.role === 'admin';
   const [tools, setTools] = useState<ToolInfoDto[] | null>(null);
@@ -117,7 +215,7 @@ export default function ToolsPage() {
                   <span className="flex flex-wrap items-center gap-2">
                     <span className="font-mono text-sm font-semibold">{tool.name}</span>
                     <StatusBadge status={tool.enabled ? 'enabled' : 'disabled'} />
-                    <StatusBadge status={tool.requiresApproval ? 'awaiting_approval' : 'auto'} />
+                    <StatusBadge status={tool.requiresApproval ? 'needs_approval' : 'auto'} />
                     <StatusBadge status={tool.configured ? 'ok' : 'not_configured'} />
                   </span>
                 }
@@ -125,6 +223,13 @@ export default function ToolsPage() {
               />
               <div className="grid grid-cols-1 gap-4 p-5 lg:grid-cols-3">
                 <div className="space-y-3 text-sm">
+                  <p className="text-slate-700">
+                    {tool.access === 'write' ? 'Changes things outside OrchestAI.' : 'Only reads.'}{' '}
+                    {tool.usedLastHour} of {tool.maxPerHour} calls used in the last hour.
+                    <span className="mt-1 block text-xs text-slate-500">
+                      By {tool.owner}, version {tool.version}. Stops after {tool.timeoutMs / 1000} seconds.
+                    </span>
+                  </p>
                   <div>
                     <p className="text-xs uppercase tracking-wide text-slate-500">Permissions</p>
                     <div className="mt-1 flex flex-wrap gap-1.5">
@@ -148,7 +253,13 @@ export default function ToolsPage() {
                       <Rule
                         label="Require approval"
                         checked={tool.requiresApproval}
-                        locked={tool.platform.requiresApproval ? 'set by the platform admin' : null}
+                        locked={
+                          tool.access === 'write'
+                            ? 'always needed for changes'
+                            : tool.platform.requiresApproval
+                              ? 'set by the platform admin'
+                              : null
+                        }
                         disabled={!canManage || updating === tool.name}
                         onChange={(requireApproval) => void update(`/tools/${tool.name}/policy`, tool.name, { requireApproval })}
                       />
@@ -159,6 +270,13 @@ export default function ToolsPage() {
                         disabled={!canManage || updating === tool.name}
                         onChange={(blocked) => void update(`/tools/${tool.name}/policy`, tool.name, { blocked })}
                       />
+                      <LimitRule
+                        label="Calls per hour"
+                        value={tool.policy.maxPerHour}
+                        placeholder={tool.platform.maxPerHour}
+                        disabled={!canManage || updating === tool.name}
+                        onSave={(maxPerHour) => void update(`/tools/${tool.name}/policy`, tool.name, { maxPerHour })}
+                      />
                     </div>
                   </div>
                   {isPlatformAdmin && (
@@ -168,6 +286,7 @@ export default function ToolsPage() {
                         <Rule
                           label="Require approval"
                           checked={tool.platform.requiresApproval}
+                          locked={tool.access === 'write' ? 'always needed for changes' : null}
                           disabled={updating === tool.name}
                           onChange={(requiresApproval) => void update(`/tools/${tool.name}`, tool.name, { requiresApproval })}
                         />
@@ -176,6 +295,13 @@ export default function ToolsPage() {
                           checked={tool.platform.enabled}
                           disabled={updating === tool.name}
                           onChange={(enabled) => void update(`/tools/${tool.name}`, tool.name, { enabled })}
+                        />
+                        <LimitRule
+                          label="Calls per hour"
+                          value={tool.platform.maxPerHour}
+                          placeholder={tool.platform.maxPerHour}
+                          disabled={updating === tool.name}
+                          onSave={(maxPerHour) => void update(`/tools/${tool.name}`, tool.name, { maxPerHour })}
                         />
                       </div>
                     </div>
@@ -203,6 +329,7 @@ export default function ToolsPage() {
               </div>
             </Card>
           ))}
+          {can('audit.read') && workspace && <RecentCalls workspaceId={workspace.id} />}
         </div>
       )}
     </div>

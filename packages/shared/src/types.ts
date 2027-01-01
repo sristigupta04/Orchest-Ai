@@ -6,6 +6,7 @@ import type {
   ToolExecutionStatus,
 } from './status.js';
 import type { ProviderConfigSummary } from './providers/types.js';
+import type { ToolAccess } from './tools/types.js';
 
 /** API contract types exchanged between the API, worker and web app. */
 
@@ -72,10 +73,17 @@ export interface ToolInfoDto {
   enabled: boolean;
   configured: boolean;
   missingConfig: string[];
+  version: string;
+  owner: string;
+  access: ToolAccess;
+  timeoutMs: number;
+  /** Calls allowed per hour in this workspace, and calls started in the last hour. */
+  maxPerHour: number;
+  usedLastHour: number;
   /** Rules for every workspace, set by the platform admin. */
-  platform: { enabled: boolean; requiresApproval: boolean };
+  platform: { enabled: boolean; requiresApproval: boolean; maxPerHour: number };
   /** Extra restrictions of this workspace. */
-  policy: { blocked: boolean; requireApproval: boolean };
+  policy: { blocked: boolean; requireApproval: boolean; maxPerHour: number | null };
 }
 
 export interface RunSummaryDto {
@@ -116,6 +124,8 @@ export interface ToolExecutionDto {
   output: unknown;
   status: ToolExecutionStatus;
   error: string | null;
+  errorCode: string | null;
+  toolVersion: string | null;
   approvalId: string | null;
   startedAt: string | null;
   finishedAt: string | null;

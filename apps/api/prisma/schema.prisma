@@ -221,6 +221,7 @@ model WorkspaceToolPolicy {
   toolName        String
   blocked         Boolean   @default(false)
   requireApproval Boolean   @default(false)
+  maxPerHour      Int?
   updatedAt       DateTime  @updatedAt
 
   @@id([workspaceId, toolName])
@@ -363,6 +364,8 @@ model ToolDefinition {
   requiresApproval Boolean  @default(true)
   enabled          Boolean  @default(true)
   requiredEnv      String[] @default([])
+  /// Calls per workspace and hour. Null uses the default of the tool.
+  maxPerHour       Int?
   createdAt        DateTime @default(now())
   updatedAt        DateTime @updatedAt
 }
@@ -377,6 +380,10 @@ model ToolExecution {
   output     Json?
   status     ToolExecutionStatus @default(awaiting_approval)
   error      String?
+  errorCode  String?
+  /// Tool version the input was checked and approved for. Null for rows from before the tool gateway.
+  toolVersion String?
+  /// Set when the call starts. Rate limits count these.
   startedAt  DateTime?
   finishedAt DateTime?
   createdAt  DateTime            @default(now())
@@ -385,7 +392,7 @@ model ToolExecution {
 
   @@index([runId])
   @@index([status])
-  @@index([toolName])
+  @@index([toolName, startedAt])
   @@unique([runId, callId])
 }
 

@@ -4,6 +4,7 @@ import { githubListFilesTool, githubReadFileTool } from './github.js';
 import { webSearchTool } from './web-search.js';
 
 export * from './types.js';
+export * from './rules.js';
 export {
   webSearchTool,
   webSearchInputSchema,

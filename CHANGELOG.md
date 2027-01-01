@@ -1,8 +1,9 @@
 # Changelog
 
-## Unreleased (V2, phases 1 to 6)
+## Unreleased (V2, phases 1 to 7)
 
 ### Added
+- Tool gateway: one checkpoint for every tool call, with input and result checks, limits per hour, timeouts and a list of recent calls.
 - Web search for recent news, with publication dates.
 - Cloudflare Workers AI as the default provider, set with environment variables, and a counter for its free daily allowance.
 - Workspaces, five roles, invitation links and an audit trail.
@@ -14,12 +15,15 @@
 - Run leases and a recovery sweep for team runs.
 
 ### Changed
+- Tools have limits per workspace and hour: 30 for web search, 300 for each GitHub tool.
 - V1 agents are now built-in agents. Only the platform admin can edit them. Anyone who can create agents can copy them.
 - `PATCH /tools/:name` needs the platform admin.
 - `WORKER_CONCURRENCY` defaults to 3 instead of 1, and `LLM_TIMEOUT_MS` to 120000 instead of 30000.
 - The Settings page shows your AI connections instead of environment variables, which runs did not use.
 
 ### Fixed
+- One invalid tool input ended the whole run. The agent is now told and can correct it.
+- API tests failed when `.env` held real keys.
 - Agents did not know today's date, so they searched for old information and distrusted correct results.
 - A search without results made the whole run fail.
 - The project did not build, and the API and worker did not start.

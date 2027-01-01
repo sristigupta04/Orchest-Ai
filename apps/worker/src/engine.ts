@@ -15,13 +15,14 @@ import {
   type LlmToolCall,
   type Logger,
   type LogLevel,
-  type OrchestTool,
   type RunJobPayload,
   type RunStatus,
+  type ToolRegistry,
 } from '@orchestai/shared';
 import type { AgentRun, ToolExecution } from '@prisma/client';
 
 import { credentialsUserId, ModelGateway, type RunWithTaskAndAgent } from './gateway.js';
+import { agentCanAdjust, ToolGateway, type AllowedCall } from './tool-gateway.js';
 import { advanceTeamRun } from './team.js';
 import { createWorkerGitHubAccess, WorkerGitHubTokenError } from './github.js';
 
@@ -78,14 +79,8 @@ export class NonRetryableJobError extends Error {
   }
 }
 
-interface EffectiveTool {
-  tool: OrchestTool;
-  enabled: boolean;
-  requiresApproval: boolean;
-}
-
 type ExecutionWithApproval = ToolExecution & {
-  approval: { id: string; status: string } | null;
+  approval: { id: string; status: string; toolInput: Prisma.JsonValue; decidedBy: { email: string } | null } | null;
 };
 
 export interface EngineDeps {
@@ -93,6 +88,8 @@ export interface EngineDeps {
   env?: Record<string, string | undefined>;
   fetchImpl?: typeof fetch;
   logger?: Logger;
+  /** Tools that exist. Tests use their own. */
+  registry?: ToolRegistry;
   /** Publishes follow-up jobs. Needed for team runs. */
   enqueue?: (job: RunJobPayload) => Promise<void>;
 }
@@ -150,6 +147,7 @@ export class OrchestrationEngine {
   private readonly fetchImpl?: typeof fetch;
   private readonly logger?: Logger;
   private readonly gateway: ModelGateway;
+  private readonly tools: ToolGateway;
   /** Set by the queue consumer, which owns the channel. */
   enqueue: (job: RunJobPayload) => Promise<void>;
   private readonly activeRunIds = new Set<string>();
@@ -168,6 +166,13 @@ export class OrchestrationEngine {
       (async () => {
         throw new Error('This engine cannot publish jobs');
       });
+    this.tools = new ToolGateway({
+      prisma: this.prisma,
+      registry: deps.registry ?? defaultToolRegistry,
+      env: this.env,
+      fetchImpl: this.fetchImpl,
+      log: (...args) => this.log(...args),
+    });
     this.gateway = new ModelGateway({
       prisma: this.prisma,
       env: this.env,
@@ -367,14 +372,11 @@ export class OrchestrationEngine {
     );
     log?.info('Processing run', { kind: job.kind, attempt, attemptMax: run.maxAttempts });
 
-    const effectiveTools = await this.loadEffectiveTools(agent.tools, run.project.workspaceId);
-    const toolSpecs = [...effectiveTools.values()]
-      .filter((entry) => entry.enabled)
-      .map((entry) => ({
-        name: entry.tool.name,
-        description: entry.tool.description,
-        inputSchema: entry.tool.inputSchema,
-      }));
+    const toolSpecs = (await this.tools.offered(run)).map(({ name, description, inputSchema }) => ({
+      name,
+      description,
+      inputSchema,
+    }));
     const userMessage = this.buildUserMessage(run);
     const githubAccess = await this.resolveGitHubAccess(run);
 
@@ -543,37 +545,26 @@ export class OrchestrationEngine {
 
         const existing = await this.prisma.toolExecution.findFirst({
           where: { runId: run.id, callId: call.id },
-          include: { approval: true },
+          include: { approval: { include: { decidedBy: { select: { email: true } } } } },
         });
 
         if (existing) {
-          const outcome = await this.handleExistingExecution(run, attempt, call, existing, effectiveTools, githubAccess);
+          const outcome = await this.handleExistingExecution(run, attempt, call, existing, githubAccess);
           if (outcome) return outcome;
         } else {
-          const effective = effectiveTools.get(call.name);
-          if (!effective || !effective.enabled) {
-            const reason = effective
-              ? `Tool "${call.name}" is disabled in the tool registry.`
-              : `Tool "${call.name}" is not available to agent "${agent.name}".`;
-            await this.prisma.toolExecution.create({
-              data: {
-                runId: run.id,
-                callId: call.id,
-                toolName: call.name,
-                input: (call.input ?? {}) as Prisma.InputJsonValue,
-                status: 'failed',
-                error: reason,
-                startedAt: new Date(),
-                finishedAt: new Date(),
-              },
-            });
-            await this.log(run.id, 'warn', `Tool request blocked: ${reason}`, { toolName: call.name });
-            await this.failRun(run.id, run.taskId, reason);
-            return { status: 'failed' };
+          let allowed: AllowedCall;
+          try {
+            allowed = await this.tools.check(run, call.name, call.input);
+          } catch (error) {
+            if (!(error instanceof ToolError)) throw error;
+            const stopped = await this.refuseToolCall(run, call, error);
+            if (stopped) return stopped;
+            toolMessages.push({ role: 'tool', toolCallId: call.id, name: call.name, content: `Tool refused: ${error.message}` });
+            continue;
           }
 
-          if (effective.requiresApproval) {
-            await this.createApprovalRequest(run, call, effective.tool);
+          if (allowed.rules.requiresApproval) {
+            await this.createApprovalRequest(run, call, allowed);
             return { status: 'awaiting_approval' };
           }
 
@@ -582,13 +573,13 @@ export class OrchestrationEngine {
               runId: run.id,
               callId: call.id,
               toolName: call.name,
-              input: (call.input ?? {}) as Prisma.InputJsonValue,
+              input: allowed.input,
               status: 'running',
-              startedAt: new Date(),
+              toolVersion: allowed.tool.version,
             },
           });
-          const result = await this.executeTool(run, call, created, effective.tool, githubAccess);
-          if (result.status === 'failed') {
+          const result = await this.tools.execute(run, created.id, allowed, { github: githubAccess });
+          if (result.status === 'failed' && !agentCanAdjust(result.code)) {
             return await this.failFromToolResult(run, attempt, created.id, { ...result, status: 'failed' });
           }
         }
@@ -612,6 +603,28 @@ export class OrchestrationEngine {
     }
 
     await this.failRun(run.id, run.taskId, 'The agent loop exceeded the maximum number of iterations.');
+    return { status: 'failed' };
+  }
+
+  /** Records a call that was not allowed. Returns an outcome when the run must stop. */
+  private async refuseToolCall(run: RunWithTaskAndAgent, call: LlmToolCall, error: ToolError): Promise<JobOutcome | null> {
+    const reason = redactSecrets(error.message, this.env);
+    const execution = await this.prisma.toolExecution.create({
+      data: {
+        runId: run.id,
+        callId: call.id,
+        toolName: call.name,
+        input: (call.input ?? {}) as Prisma.InputJsonValue,
+        status: 'failed',
+        error: reason,
+        errorCode: error.code,
+        finishedAt: new Date(),
+      },
+    });
+    await this.log(run.id, 'warn', `Tool request blocked: ${reason}`, { toolName: call.name, code: error.code });
+    await this.tools.audit(run, call.name, 'refused', { executionId: execution.id, code: error.code });
+    if (agentCanAdjust(error.code)) return null;
+    await this.failRun(run.id, run.taskId, reason);
     return { status: 'failed' };
   }
 
@@ -650,13 +663,13 @@ export class OrchestrationEngine {
     attempt: number,
     call: LlmToolCall,
     execution: ExecutionWithApproval,
-    effectiveTools: Map<string, EffectiveTool>,
     githubAccess?: GitHubToolAccess,
   ): Promise<JobOutcome | null> {
     switch (execution.status) {
       case 'succeeded':
         return null;
       case 'failed': {
+        if (agentCanAdjust(execution.errorCode)) return null;
         const message = execution.error ?? `Tool "${call.name}" failed.`;
         await this.failRun(run.id, run.taskId, message);
         return { status: 'failed' };
@@ -692,13 +705,27 @@ export class OrchestrationEngine {
           return await this.finalizeCancelled(run, 'The approval for this tool action was cancelled.');
         }
         // Rules may have changed while the approval was waiting.
-        const effective = effectiveTools.get(call.name);
-        if (!effective?.enabled) {
-          await this.failRun(run.id, run.taskId, `Tool "${call.name}" was disabled before it could run.`);
+        let allowed: AllowedCall;
+        try {
+          allowed = await this.tools.check(run, call.name, approval.toolInput, execution.toolVersion);
+        } catch (error) {
+          if (!(error instanceof ToolError)) throw error;
+          const message = `Tool "${call.name}" did not run. ${error.message}`;
+          await this.prisma.toolExecution.update({
+            where: { id: execution.id },
+            data: { status: 'failed', error: message, errorCode: error.code, finishedAt: new Date() },
+          });
+          await this.log(run.id, 'warn', message, { executionId: execution.id, toolName: call.name, code: error.code });
+          await this.tools.audit(run, call.name, 'refused', { executionId: execution.id, code: error.code });
+          if (agentCanAdjust(error.code)) return null;
+          await this.failRun(run.id, run.taskId, message);
           return { status: 'failed' };
         }
-        const result = await this.executeTool(run, call, execution, effective.tool, githubAccess);
-        if (result.status === 'failed') {
+        const result = await this.tools.execute(run, execution.id, allowed, {
+          github: githubAccess,
+          approvedBy: approval.decidedBy?.email,
+        });
+        if (result.status === 'failed' && !agentCanAdjust(result.code)) {
           return await this.failFromToolResult(run, attempt, execution.id, { ...result, status: 'failed' }, true);
         }
         return null;
@@ -748,43 +775,21 @@ export class OrchestrationEngine {
   // Tool handling
   // ---------------------------------------------------------------------------
 
-  private async loadEffectiveTools(toolNames: string[], workspaceId: string): Promise<Map<string, EffectiveTool>> {
-    const map = new Map<string, EffectiveTool>();
-    if (toolNames.length === 0) return map;
-    const [definitions, policies] = await Promise.all([
-      this.prisma.toolDefinition.findMany({ where: { name: { in: toolNames } } }),
-      this.prisma.workspaceToolPolicy.findMany({ where: { workspaceId, toolName: { in: toolNames } } }),
-    ]);
-    const policyByName = new Map(policies.map((policy) => [policy.toolName, policy]));
-    const byName = new Map(definitions.map((definition) => [definition.name, definition]));
-    for (const name of toolNames) {
-      const tool = defaultToolRegistry.get(name);
-      if (!tool) continue;
-      const definition = byName.get(name);
-      map.set(name, {
-        tool,
-        // Workspace rules can only add restrictions to the platform rules.
-        enabled: (definition?.enabled ?? tool.enabled) && !policyByName.get(name)?.blocked,
-        requiresApproval:
-          (definition?.requiresApproval ?? tool.requiresApproval) || Boolean(policyByName.get(name)?.requireApproval),
-      });
-    }
-    return map;
-  }
-
   private async createApprovalRequest(
     run: RunWithTaskAndAgent,
     call: LlmToolCall,
-    tool: OrchestTool,
+    { tool, input }: AllowedCall,
   ): Promise<void> {
-    const reason = `Agent "${run.agent.name}" requests "${tool.name}" (${tool.permissions.join(', ') || 'no special permissions'}). Human approval is required before execution.`;
+    const effect = tool.access === 'write' ? ' This action changes something outside OrchestAI.' : '';
+    const reason = `Agent "${run.agent.name}" requests "${tool.name}" (${tool.permissions.join(', ') || 'no special permissions'}).${effect} Human approval is required before execution.`;
     await this.prisma.$transaction(async (tx) => {
       const execution = await tx.toolExecution.create({
         data: {
           runId: run.id,
           callId: call.id,
           toolName: call.name,
-          input: (call.input ?? {}) as Prisma.InputJsonValue,
+          input,
+          toolVersion: tool.version,
           status: 'awaiting_approval',
         },
       });
@@ -793,7 +798,7 @@ export class OrchestrationEngine {
           runId: run.id,
           toolExecutionId: execution.id,
           toolName: call.name,
-          toolInput: (call.input ?? {}) as Prisma.InputJsonValue,
+          toolInput: input,
           reason,
           status: 'pending',
         },
@@ -810,73 +815,13 @@ export class OrchestrationEngine {
           message: `Approval requested for tool "${call.name}". The run is paused until a human approves or rejects the action.`,
           data: {
             toolName: call.name,
-            input: redactValue(call.input ?? {}, this.env) as Prisma.InputJsonValue,
+            input: redactValue(input, this.env) as Prisma.InputJsonValue,
             permissions: tool.permissions,
           },
         },
       });
     });
     this.logger?.info('Approval requested', { runId: run.id, tool: call.name });
-  }
-
-  private async executeTool(
-    run: RunWithTaskAndAgent,
-    call: LlmToolCall,
-    execution: Pick<ToolExecution, 'id'>,
-    tool: OrchestTool,
-    githubAccess?: GitHubToolAccess,
-  ): Promise<{ status: 'succeeded' | 'failed'; error?: string; retryable?: boolean }> {
-    const startedAt = new Date();
-    await this.prisma.toolExecution.update({
-      where: { id: execution.id },
-      data: { status: 'running', startedAt },
-    });
-    await this.log(run.id, 'info', `Executing tool "${call.name}".`, {
-      executionId: execution.id,
-      toolName: call.name,
-      input: call.input ?? {},
-    });
-
-    try {
-      const result = await tool.execute(call.input, {
-        env: this.env,
-        fetchImpl: this.fetchImpl,
-        ...(githubAccess ? { github: githubAccess } : {}),
-      });
-      const finishedAt = new Date();
-      await this.prisma.toolExecution.update({
-        where: { id: execution.id },
-        data: {
-          status: 'succeeded',
-          output: redactValue(result.output, this.env) as Prisma.InputJsonValue,
-          error: null,
-          finishedAt,
-        },
-      });
-      await this.log(run.id, 'info', result.summary, {
-        executionId: execution.id,
-        toolName: call.name,
-        durationMs: finishedAt.getTime() - startedAt.getTime(),
-      });
-      return { status: 'succeeded' };
-    } catch (error) {
-      const finishedAt = new Date();
-      const code = error instanceof ToolError ? error.code : 'TOOL_ERROR';
-      const message = error instanceof Error ? error.message : String(error);
-      const errorText = redactSecrets(`${code}: ${message}`, this.env);
-      const retryable = error instanceof ToolError ? error.retryable : false;
-      await this.prisma.toolExecution.update({
-        where: { id: execution.id },
-        data: { status: 'failed', error: errorText, finishedAt },
-      });
-      await this.log(run.id, 'error', `Tool "${call.name}" failed: ${message}`, {
-        executionId: execution.id,
-        toolName: call.name,
-        code,
-        durationMs: finishedAt.getTime() - startedAt.getTime(),
-      });
-      return { status: 'failed', error: `Tool "${call.name}" failed. ${errorText}`, retryable };
-    }
   }
 
   // ---------------------------------------------------------------------------
