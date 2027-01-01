@@ -19,7 +19,9 @@ interface Usage {
 }
 
 const tokens = (row: UsageSums) => (row.inputTokens ?? 0) + (row.outputTokens ?? 0);
-const sum = (rows: UsageSums[], field: keyof UsageSums) => rows.reduce((total, row) => total + (row[field] ?? 0), 0);
+/** Null when no row has a value, so an unknown cost never shows as zero. */
+const sum = (rows: UsageSums[], field: keyof UsageSums) =>
+  rows.reduce<number | null>((total, row) => (row[field] === null ? total : (total ?? 0) + row[field]), null);
 
 export default function UsagePage() {
   const [days, setDays] = useState(30);

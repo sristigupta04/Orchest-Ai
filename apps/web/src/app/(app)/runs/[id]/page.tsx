@@ -183,61 +183,6 @@ export default function RunDetailPage() {
 
       <div className="grid grid-cols-1 gap-6 xl:grid-cols-3">
         <Card className="xl:col-span-2">
-          <CardHeader title="Execution summary" />
-          <dl className="grid grid-cols-1 gap-x-6 gap-y-4 p-5 sm:grid-cols-2 lg:grid-cols-3">
-            <div>
-              <dt className="text-xs uppercase tracking-wide text-slate-500">Project</dt>
-              <dd className="mt-1 text-sm text-slate-800">
-                {run.projectId ? (
-                  <Link href={`/projects/${run.projectId}`} className="font-medium text-ocean-700 hover:text-ocean-800">
-                    {run.projectName ?? run.projectId}
-                  </Link>
-                ) : (
-                  '—'
-                )}
-              </dd>
-            </div>
-            <div>
-              <dt className="text-xs uppercase tracking-wide text-slate-500">Agent</dt>
-              <dd className="mt-1 text-sm text-slate-800">{run.agentName ?? run.agent?.name ?? '—'}</dd>
-              {run.agent && (
-                <dd className="text-xs text-slate-500">
-                  {run.agent.provider} / {run.agent.model}
-                </dd>
-              )}
-            </div>
-            <div>
-              <dt className="text-xs uppercase tracking-wide text-slate-500">Attempt</dt>
-              <dd className="mt-1 text-sm text-slate-800">
-                {run.attempt + 1} / {run.maxAttempts}
-              </dd>
-            </div>
-            <div>
-              <dt className="text-xs uppercase tracking-wide text-slate-500">Queued</dt>
-              <dd className="mt-1 text-sm text-slate-800">{formatDate(run.queuedAt)}</dd>
-            </div>
-            <div>
-              <dt className="text-xs uppercase tracking-wide text-slate-500">Started</dt>
-              <dd className="mt-1 text-sm text-slate-800">{formatDate(run.startedAt)}</dd>
-            </div>
-            <div>
-              <dt className="text-xs uppercase tracking-wide text-slate-500">Finished</dt>
-              <dd className="mt-1 text-sm text-slate-800">{formatDate(run.finishedAt)}</dd>
-            </div>
-            <div>
-              <dt className="text-xs uppercase tracking-wide text-slate-500">Duration</dt>
-              <dd className="mt-1 text-sm text-slate-800">{formatDuration(run.startedAt, run.finishedAt)}</dd>
-            </div>
-            <div className="sm:col-span-2">
-              <dt className="text-xs uppercase tracking-wide text-slate-500">Task input</dt>
-              <dd className="mt-1">
-                <JsonBlock value={run.input} className="max-h-40" />
-              </dd>
-            </div>
-          </dl>
-        </Card>
-
-        <Card>
           <CardHeader title="Output" description="Final result of the run." />
           <div className="space-y-4 p-5">
             {run.output?.partial && (
@@ -325,12 +270,67 @@ export default function RunDetailPage() {
             )}
           </div>
         </Card>
+
+        <Card className="self-start">
+          <CardHeader title="Execution summary" />
+          <dl className="grid grid-cols-1 gap-x-6 gap-y-4 p-5 sm:grid-cols-2">
+            <div>
+              <dt className="text-xs uppercase tracking-wide text-slate-500">Project</dt>
+              <dd className="mt-1 text-sm text-slate-800">
+                {run.projectId ? (
+                  <Link href={`/projects/${run.projectId}`} className="font-medium text-ocean-700 hover:text-ocean-800">
+                    {run.projectName ?? run.projectId}
+                  </Link>
+                ) : (
+                  '—'
+                )}
+              </dd>
+            </div>
+            <div>
+              <dt className="text-xs uppercase tracking-wide text-slate-500">Agent</dt>
+              <dd className="mt-1 text-sm text-slate-800">{run.agentName ?? run.agent?.name ?? '—'}</dd>
+              {run.agent && (
+                <dd className="text-xs text-slate-500">
+                  {run.agent.provider} / {run.agent.model}
+                </dd>
+              )}
+            </div>
+            <div>
+              <dt className="text-xs uppercase tracking-wide text-slate-500">Attempt</dt>
+              <dd className="mt-1 text-sm text-slate-800">
+                {run.attempt + 1} / {run.maxAttempts}
+              </dd>
+            </div>
+            <div>
+              <dt className="text-xs uppercase tracking-wide text-slate-500">Queued</dt>
+              <dd className="mt-1 text-sm text-slate-800">{formatDate(run.queuedAt)}</dd>
+            </div>
+            <div>
+              <dt className="text-xs uppercase tracking-wide text-slate-500">Started</dt>
+              <dd className="mt-1 text-sm text-slate-800">{formatDate(run.startedAt)}</dd>
+            </div>
+            <div>
+              <dt className="text-xs uppercase tracking-wide text-slate-500">Finished</dt>
+              <dd className="mt-1 text-sm text-slate-800">{formatDate(run.finishedAt)}</dd>
+            </div>
+            <div>
+              <dt className="text-xs uppercase tracking-wide text-slate-500">Duration</dt>
+              <dd className="mt-1 text-sm text-slate-800">{formatDuration(run.startedAt, run.finishedAt)}</dd>
+            </div>
+            <div className="sm:col-span-2">
+              <dt className="text-xs uppercase tracking-wide text-slate-500">Task input</dt>
+              <dd className="mt-1">
+                <JsonBlock value={run.input} className="max-h-40" />
+              </dd>
+            </div>
+          </dl>
+        </Card>
       </div>
 
       <Card className="mt-6">
         <CardHeader
           title="Approval history"
-          description="Requests for tools that require human permission."
+          description="Requests that need human permission."
         />
         {run.approvals.length === 0 ? (
           <p className="px-5 py-6 text-sm text-slate-500">No approval requests were created for this run.</p>
@@ -364,7 +364,7 @@ export default function RunDetailPage() {
                   )}
                 </div>
                 <div className="mt-3">
-                  <p className="text-xs uppercase tracking-wide text-slate-500">Tool input</p>
+                  <p className="text-xs uppercase tracking-wide text-slate-500">What will run</p>
                   <JsonBlock value={approval.toolInput} className="mt-1" />
                 </div>
                 {approval.decisionNote && (

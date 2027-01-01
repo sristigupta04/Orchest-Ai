@@ -1,0 +1,40 @@
+# Security
+
+## Access
+
+- Each project, agent, run, approval, tool rule and usage record belongs to a workspace.
+- All checks are in `apps/api/src/services/access.ts`. Something in a workspace you are not in returns 404. Something your role does not allow returns 403.
+- The web app hides controls your role cannot use. That is only for convenience. The API decides.
+- The user is read from the database on every request, so role changes and deleted accounts apply at once.
+
+| Role | Can |
+| --- | --- |
+| owner | Everything, including deleting the workspace |
+| admin | Manage people, tools, models and approvals. Cannot create or remove owners |
+| member | Create projects, agents and tasks. Cannot approve |
+| approver | Approve or reject. Cannot create work |
+| viewer | Read |
+
+The **platform admin** (the first account) also controls built-in agents and the tool rules that apply to every workspace.
+
+## Secrets
+
+- AI keys and GitHub tokens are encrypted with AES-256-GCM. The API returns only the last four characters of a key.
+- A run uses the keys of the person who started it. It never uses the keys of another member or of the project owner.
+- In production the API refuses to start with a short or placeholder `AUTH_SECRET`.
+- Losing `CONNECTION_ENCRYPTION_KEY` makes saved keys unreadable. Back it up.
+
+## Agents and tools
+
+- A tool that needs approval never runs before a person approves it. The rules are checked again after approval, so a tool blocked in the meantime does not run.
+- Workspace rules can make platform rules stricter, never looser.
+- No agent in a team starts before the plan is approved.
+- Tool results and the results of other agents are marked as data in the prompt. This lowers the risk of prompt injection but does not remove it. Approvals are the real protection.
+- The GitHub tools are read-only.
+- Provider and tool requests cannot reach private network addresses, unless `ALLOW_LOCAL_AI_ENDPOINTS=true` is set for local AI servers.
+
+## Known gaps
+
+- The sign-in token is in browser storage.
+- No email verification, password reset or two-factor sign-in.
+- Rate limits are per client address and kept in memory, so they reset when the API restarts and are not shared between API servers.

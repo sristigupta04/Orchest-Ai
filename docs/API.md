@@ -12,6 +12,12 @@ Authorization: Bearer <token>
 
 Tokens are HS256 JWTs signed with `AUTH_SECRET`, valid for `AUTH_TOKEN_TTL_SECONDS` (default 86400). Missing, invalid or expired tokens return `401 UNAUTHORIZED`.
 
+## Workspaces
+
+Send `X-Workspace-Id: <id>` to choose the workspace for lists and for creating things. Without it the API uses your personal workspace. Requests for one item (for example `/runs/:id`) use the workspace that owns the item.
+
+Not a member → `404`. Role too low → `403 FORBIDDEN`.
+
 Rate limits: 1000 requests/minute per client globally; 20/minute on `/auth/login` and `/auth/register`. Exceeding a limit returns `429 RATE_LIMITED`.
 
 ## Error format
@@ -43,7 +49,7 @@ Rate limits: 1000 requests/minute per client globally; 20/minute on `/auth/login
 - Run states: `queued`, `running`, `awaiting_approval`, `completed`, `failed`, `rejected`, `cancelled`.
 - Approval states: `pending`, `approved`, `rejected`, `cancelled`.
 - Tool execution states: `awaiting_approval`, `running`, `succeeded`, `failed`, `rejected`, `cancelled`.
-- All project-scoped data is filtered by the authenticated user (projects are private; agents and tools are workspace-wide).
+- All data is limited to workspaces you belong to.
 
 ---
 
@@ -83,10 +89,49 @@ Returns `200 { token, user }`; wrong credentials → `401`.
 ### `GET /auth/me`
 Returns `{ user: { id, email, name, role, createdAt } }`.
 
+## Workspace routes
+
+| Method | Path | Role | Description |
+| --- | --- | --- | --- |
+| `GET` | `/workspaces` | - | Your workspaces with `role` and `permissions` |
+| `POST` | `/workspaces` | - | Create a team workspace: `{ name }` |
+| `PATCH` | `/workspaces/:id` | admin | Rename |
+| `DELETE` | `/workspaces/:id` | owner | Delete with all content. Not for personal workspaces |
+| `GET` | `/workspaces/:id/members` | viewer | Members. Managers also see open invitations |
+| `PATCH` | `/workspaces/:id/members/:userId` | admin | `{ role }`. `409 LAST_OWNER` protects the last owner |
+| `DELETE` | `/workspaces/:id/members/:userId` | admin, or yourself | Remove or leave |
+| `POST` | `/workspaces/:id/invitations` | admin | `{ email, role }` → `201 { invitation, token }`. The token is returned once |
+| `DELETE` | `/workspaces/:id/invitations/:invitationId` | admin | Revoke |
+| `POST` | `/invitations/accept` | - | `{ token }`. Your account email must match |
+| `GET` | `/workspaces/:id/audit?limit=` | admin | Newest first, up to 200 |
+
+## Models and usage
+
+| Method | Path | Role | Description |
+| --- | --- | --- | --- |
+| `GET` | `/models` | viewer | Routes, prices, budget and this month's totals |
+| `PUT` | `/models/routes` | admin | `{ routes: [{ taskClass, choices: [{ provider, model }] }] }`. Replaces all routes |
+| `PUT` | `/models/prices` | admin | `{ prices: [{ provider, model, inputUsdPerMillion, outputUsdPerMillion }] }`. Replaces all prices |
+| `PUT` | `/models/budget` | admin | `{ monthlyTokenLimit, monthlyCostLimitUsd }`. `null` means no limit |
+| `GET` | `/usage?days=` | viewer | 1 to 90 days: `daily`, `byModel`, `byAgent` |
+
+`taskClass`: `general`, `coding`, `research`, `writing`, `analysis`.
+
+## AI connections
+
+These belong to you, not to a workspace.
+
+| Method | Path | Description |
+| --- | --- | --- |
+| `GET` | `/ai-connections` | Your connections. Only the last four characters of a key are returned |
+| `POST` | `/ai-connections` | `{ provider, apiKey, baseUrl? }`. Replaces an existing one. `custom` needs `baseUrl` |
+| `POST` | `/ai-connections/:id/test` | Checks the key and saves the model list |
+| `DELETE` | `/ai-connections/:id` | Delete |
+
 ## Dashboard
 
 ### `GET /dashboard/stats`
-Returns counts and recent activity for the signed-in user:
+Returns counts and recent activity for the workspace:
 
 ```json
 {
@@ -104,7 +149,7 @@ Returns counts and recent activity for the signed-in user:
 
 | Method | Path | Description |
 | --- | --- | --- |
-| `GET` | `/projects` | List owned projects (`taskCount`, `runCount`) |
+| `GET` | `/projects` | List projects in the workspace (`taskCount`, `runCount`) |
 | `POST` | `/projects` | Create; body `{ name, description?, config? }` → `201 { project }` |
 | `GET` | `/projects/:id` | `{ project, tasks }` (latest 25 tasks with `agentName`, `latestRun`) |
 | `PATCH` | `/projects/:id` | Update `name`, `description` and/or `config` (merged); at least one field required |
@@ -115,7 +160,7 @@ Deleting a project cascades its tasks, runs, logs, executions and approvals.
 
 ## Agents
 
-Workspace-wide agent profiles. `provider` is `mock` or `anthropic`. `tools` must be names registered in the code tool registry.
+The workspace's agents and the built-in agents (`workspaceId: null`, writable only by the platform admin). `provider` is `auto`, `mock`, `anthropic`, `openai`, `gemini`, `openrouter` or `custom`. `fallbacks` is a list of up to three `{ provider, model }`. `tools` must be names registered in the code tool registry.
 
 | Method | Path | Description |
 | --- | --- | --- |
@@ -138,7 +183,9 @@ Body:
   "title": "Search AI news",
   "description": "Search: latest AI orchestration news",
   "agentId": "optional; defaults to project.config.defaultAgentId or first enabled agent",
-  "input": { "optional": "parameters object" }
+  "input": { "optional": "parameters object" },
+  "mode": "single (default) or team",
+  "teamAgentIds": ["optional; agents the plan may use"]
 }
 ```
 
@@ -172,6 +219,8 @@ Full run details:
 }
 ```
 
+The response also has `modelUsage`, `parentRun`, `planStep`, and for team runs `teamPlan` with `steps`. Lists do not include the steps of team runs.
+
 ### `GET /runs/:id/logs?after=<ISO datetime>`
 Returns `{ runId, status, logs }`; `after` returns only newer entries.
 
@@ -179,13 +228,14 @@ Returns `{ runId, status, logs }`; `after` returns only newer entries.
 - `awaiting_approval` or `queued`: cancels the run, pending approvals and awaiting tool executions immediately.
 - `running`: sets `cancelRequested`; the worker stops at the next safe checkpoint (before the next tool call).
 - Terminal runs → `409 RUN_ALREADY_FINISHED`.
+- A step of a team run → `409 STEP_OF_TEAM_RUN`. Cancel the team run instead.
 
 Returns `{ run }`.
 
 ## Approvals
 
 ### `GET /approvals?status=pending|approved|rejected|cancelled|all&limit=`
-Default `status=pending`, newest first, scoped to the user's runs. Each item includes `run` (with `taskTitle`, `projectName`, `agentName`).
+Default `status=pending`, newest first, scoped to the workspace. Deciding needs the approver, admin or owner role. A team plan has `toolName: "team_plan"`. Each item includes `run` (with `taskTitle`, `projectName`, `agentName`).
 
 ### `GET /approvals/:id`
 Returns `{ approval }`.
@@ -202,7 +252,7 @@ Body: `{ "note": "optional, max 2000" }`.
 Body: `{ "note": "optional" }`.
 
 - Marks the approval `rejected`, the tool execution `rejected` (tool not executed), the run and task `rejected`, and writes a log entry.
-- **No job is published.** Returns `{ approval }`.
+- The rejected run gets no job. If it is a step, its team run is woken. Returns `{ approval }`.
 
 ## Tools
 
@@ -211,11 +261,16 @@ Returns `{ tools: [ { name, description, inputSchema, permissions, requiresAppro
 `configured` reflects the current environment; for `web_search` it is `false` with `missingConfig: ["TAVILY_API_KEY"]` when the key is unset.
 
 ### `PATCH /tools/:name`
-Body: `{ "enabled"?: boolean, "requiresApproval"?: boolean }` (at least one). Updates the database override; the code registry still supplies the implementation. Returns `{ tool }`. Unknown tool → `404`.
+Platform admin only. Body: `{ "enabled"?: boolean, "requiresApproval"?: boolean }` (at least one). Updates the database override; the code registry still supplies the implementation. Returns `{ tool }`. Unknown tool → `404`.
+
+### `PATCH /tools/:name/policy`
+Workspace admin. Body: `{ "blocked"?: boolean, "requireApproval"?: boolean }`. Can only make the platform rules stricter.
 
 ## Providers
 
 ### `GET /providers`
+Environment settings from V1. Runs use AI connections, not these.
+
 ```json
 {
   "providers": [

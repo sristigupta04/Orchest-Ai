@@ -1,6 +1,8 @@
 # OrchestAI
 
-AI agent orchestration platform with a human approval gate for sensitive tool actions.
+AI agent orchestration platform. Run one agent or a team of agents, and approve plans and sensitive actions before they happen.
+
+**Status:** phases 1 to 6 of the [V2 plan](docs/V2_IMPLEMENTATION_PLAN.md) are built. No real AI provider, search or GitHub account has been tested yet. See [what works and what does not](docs/IMPLEMENTATION_STATUS.md).
 
 You create a project, give it a task, and an agent run starts. The worker picks the job from RabbitMQ, calls the configured LLM provider, and pauses the run whenever the agent wants to use a tool that needs human permission (for example `web_search`). A reviewer approves or rejects the action in the approval inbox. A rejected action never runs.
 
@@ -10,10 +12,13 @@ You create a project, give it a task, and an agent run starts. The worker picks 
 - **PostgreSQL + Prisma:** schema, migration, seed data.
 - **RabbitMQ job pipeline:** durable queues, persistent messages, manual acks, retry queue with delay, dead-letter queue, reconnect, graceful shutdown, worker heartbeat. No Redis.
 - **Shared state model:** `queued`, `running`, `awaiting_approval`, `completed`, `failed`, `rejected`, `cancelled` in the database, API, worker and UI.
-- **LLM providers:** `mock` (default, local, no credentials) and an optional Anthropic-compatible Messages API provider (`ANTHROPIC_API_KEY`, `ANTHROPIC_BASE_URL`, model per agent).
+- **AI providers:** Anthropic, OpenAI, Gemini, OpenRouter and any OpenAI-compatible service, with your own API key from **Settings**. `mock` gives fixed test answers and needs no key.
+- **Automatic routing:** pick models per kind of task, with fallbacks. Each run's log explains the choice.
+- **Usage and budgets:** tokens, reported cost and estimated cost per model and agent, with monthly limits.
+- **Team runs:** a lead agent makes a plan, a person approves it, steps run in parallel, and the lead combines the results.
+- **Workspaces:** five roles, invitation links, tool rules and an audit trail.
 - **Tool registry:** `web_search` through Tavily. Requires human approval. If `TAVILY_API_KEY` is missing, the UI shows "not configured" and the tool fails with `TOOL_NOT_CONFIGURED`; it never invents results.
-- **12 screens:** Login, Dashboard, Projects, Project details, Agents, Task creation, Runs, Run details, Approval inbox, Tool registry, Settings, System status.
-- **Security:** bcrypt password hashing, HS256 JWT (`jose`), Zod validation, rate limiting, per-user data scoping, secret redaction in logs.
+- **Security:** see [docs/SECURITY.md](docs/SECURITY.md).
 
 ## Repository layout
 
@@ -64,6 +69,13 @@ These credentials are for local development only. The password is stored as a bc
 | RabbitMQ AMQP | `127.0.0.1:5672` |
 | RabbitMQ management UI | http://127.0.0.1:15672 |
 
+## Try a team run
+
+1. Go to **New task** and choose **A team of agents**.
+2. Write a title and instructions, then start the task. The mock provider works for this.
+3. Open the run. Approve the plan at the bottom of the page or in **Approvals**.
+4. The steps run and the lead agent writes the final answer.
+
 ## Try the approval flow
 
 1. Create a project (or open **Getting Started**).
@@ -73,10 +85,11 @@ These credentials are for local development only. The password is stored as a bc
 5. **Approve:** the API publishes a resume job, the worker executes the real Tavily tool and finishes the run. Without `TAVILY_API_KEY` the tool fails with a clear "not configured" error; the run ends `failed`.
 6. **Reject:** the run ends `rejected`, the tool is never executed, and no job is published.
 
-Add real keys to `.env` to use real services:
+To use real services:
 
 - `TAVILY_API_KEY` enables the real `web_search` tool.
-- `ANTHROPIC_API_KEY` (and optionally `ANTHROPIC_BASE_URL`, `ANTHROPIC_MODEL`) enables the Anthropic-compatible provider. Select provider `anthropic` and a model on the agent profile.
+
+For a real AI model, open **Settings**, connect a provider with your API key, then choose it on an agent. Keys in `.env` are not used for runs. A Claude or ChatGPT subscription is not an API key.
 
 ## Scripts (root)
 
@@ -109,10 +122,7 @@ Integration tests use `TEST_DATABASE_URL` (database `orchestai_test`) and apply 
 - [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) — components, run lifecycle, queue design, safety invariants
 - [docs/LOCAL_DEVELOPMENT.md](docs/LOCAL_DEVELOPMENT.md) — environment, commands, troubleshooting
 - [docs/API.md](docs/API.md) — REST API reference
-
-## Security notes
-
-- `.env` is git-ignored; `.env.example` contains placeholders only.
-- API keys are read from environment variables and are never stored in the database or returned by the API.
-- Logs and stored error text pass through secret redaction (`packages/shared/src/redact.ts`).
-- Every project, task, run and approval query is scoped to the signed-in user.
+- [docs/SECURITY.md](docs/SECURITY.md) — access rules, secrets, known gaps
+- [docs/IMPLEMENTATION_STATUS.md](docs/IMPLEMENTATION_STATUS.md) — what is done, tested and missing
+- [docs/V2_IMPLEMENTATION_PLAN.md](docs/V2_IMPLEMENTATION_PLAN.md) — roadmap
+- [CHANGELOG.md](CHANGELOG.md)

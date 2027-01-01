@@ -25,7 +25,7 @@ export const PROVIDER_CATALOG: Record<ConnectableProvider, { label: string; base
     help: 'One key for many models.',
   },
   custom: {
-    label: 'Custom (OpenAI-compatible)',
+    label: 'Custom service',
     baseUrl: null,
     help: 'Any service with an OpenAI-compatible chat endpoint. Enter its base URL. Not every service supports tools.',
   },

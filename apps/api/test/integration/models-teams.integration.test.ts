@@ -26,6 +26,16 @@ describe('models, usage and team runs API', () => {
   });
   afterAll(() => t.close());
 
+  it('lets browsers send every method and header the web app uses', async () => {
+    const response = await t.app.inject({
+      method: 'OPTIONS',
+      url: '/models/routes',
+      headers: { origin: 'http://127.0.0.1:3000', 'access-control-request-method': 'PUT' },
+    });
+    expect(response.headers['access-control-allow-methods']).toMatch(/PUT.*PATCH.*DELETE/);
+    expect(response.headers['access-control-allow-headers']).toMatch(/x-workspace-id/i);
+  });
+
   it('stores routes, prices and budget per workspace', async () => {
     const routes = [{ taskClass: 'coding', choices: [{ provider: 'openai', model: 'b' }, { provider: 'gemini', model: 'a' }] }];
     expect((await owner.call('PUT', '/models/routes', { routes })).status).toBe(200);

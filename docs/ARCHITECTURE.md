@@ -15,13 +15,14 @@ RabbitMQ (exchange + queues)            |
    v                                    |
 Worker (apps/worker)  ------------------+
    |  OrchestrationEngine
-   +--> LLM provider (mock | anthropic-compatible)
+   +--> ModelGateway --> AI providers
+   +--> Team runner (team runs)
    +--> Tool registry (web_search -> Tavily)
 ```
 
 | Package | Responsibility |
 | --- | --- |
-| `apps/web` | 12 screens, client components, JWT in `localStorage`, polling for active runs/approvals/system status |
+| `apps/web` | Client components, JWT in `localStorage`, polling for active runs/approvals/system status |
 | `apps/api` | Auth, projects, agents, tasks, runs, approvals, tools, providers, system status, dashboard; validates with Zod; publishes jobs |
 | `apps/worker` | RabbitMQ consumer, orchestration engine, heartbeat, graceful shutdown |
 | `packages/shared` | Single source of truth for states, DTO types, Zod schemas, queue contract, providers, tools, redaction, logger |
@@ -76,8 +77,8 @@ The engine has no RabbitMQ dependency, so it is tested directly.
 
 1. Load run with task and agent; ignore jobs for missing or terminal runs.
 2. Check `cancelRequested` before work starts; finalize as `cancelled` if set.
-3. Resolve provider (`mock` or `anthropic`); fail the run if unknown or not configured.
-4. Load effective tools for the agent from the code registry + `ToolDefinition` overrides (`enabled`, `requiresApproval`).
+3. Take the run's lease (60 s, renewed every 20 s). If another worker holds it, the job waits in the retry queue without using up an attempt. Runs with `kind = team` go to the team runner.
+4. Load effective tools for the agent from the code registry + `ToolDefinition` overrides (`enabled`, `requiresApproval`) + the workspace's `WorkspaceToolPolicy`, which can only add restrictions.
 5. **Plan step (first LLM call)** unless `run.plan` already exists. If no tool calls, store output and complete.
 6. **Tool loop** over planned calls:
    - Re-check cancellation and terminal state before each call.
@@ -91,15 +92,46 @@ The engine has no RabbitMQ dependency, so it is tested directly.
 
 - A tool with `requiresApproval` is never executed before its approval is `approved`.
 - A rejection finalizes the run as `rejected`, marks the execution `rejected`, never executes the tool, and publishes no job.
+- One worker at a time processes a run.
 - Duplicate or late jobs are ignored for terminal runs; the tool runs at most once per `runId + callId`.
 - Tool failures fail the run immediately (no silent fallback, no fabricated output).
+
+## Model gateway (`apps/worker/src/gateway.ts`)
+
+Each model call goes through `ModelGateway.complete`:
+
+1. Stop if the workspace has reached its monthly token or cost limit.
+2. Make the list of models to try. An agent with a fixed provider uses its model, then its fallbacks. An agent set to `auto` uses the workspace route for the kind of task, then the `general` route.
+3. Move a provider to the end if its last three calls in five minutes all failed.
+4. Try each model in order, with the keys of the person who started the run.
+5. Save a `UsageRecord` for each call, including failed ones. Reported and estimated cost are separate columns.
+
+The mock provider is used only when an agent is set to it.
+
+## Team runs (`apps/worker/src/team.ts`)
+
+```
+team run:  plan ──► approval ──► start ready steps ──► all done ──► summary ──► completed
+                                     ▲        │
+                                     └────────┘ a step ends and wakes the team run
+```
+
+- The plan is JSON, checked for size, known agents and circular dependencies. The planner gets one chance to correct it.
+- Each step is a child `AgentRun` (`parentRunId`), so logs, leases, approvals, limits and usage work as for any run. At most three run at once.
+- A step receives its own instructions and the results of the steps it depends on, marked as data.
+- `advanceTeamRun` decides everything from the database, so duplicate jobs and restarts are safe. Every minute the worker wakes team runs that have been quiet for two minutes, in case a job was lost.
+- If a step fails, the steps that need it are skipped, the others finish, and the run ends as failed.
+- Steps never change the task's status. Only the team run does.
 
 ## Providers
 
 `createProvider(name, { env, fetchImpl })`:
 
 - `mock` — deterministic, no network. Requests `web_search` when the task text matches search intent (`Search: ...`, `search for ...`, `look up ...`) and the tool is offered; otherwise answers directly. After a tool result it returns a summary.
-- `anthropic` — POST `${ANTHROPIC_BASE_URL}/v1/messages` with `x-api-key` and `anthropic-version: 2023-06-01`; maps `tool_use` / `tool_result` blocks; model per agent (`ANTHROPIC_MODEL` is only a fallback hint). HTTP 429/5xx and network errors are retryable; other 4xx are permanent.
+- `anthropic`: Messages API, including gateways with the same format.
+- `openai`, `gemini`, `openrouter`, `custom`: OpenAI-compatible chat completions. `packages/shared/src/catalog.ts` lists the base URLs.
+
+HTTP 429, 5xx and network errors are retryable. Other 4xx errors are permanent.
 
 ## Tools
 
@@ -109,14 +141,14 @@ The engine has no RabbitMQ dependency, so it is tested directly.
 
 ## Data model (Prisma)
 
-`User` → `Project` → `Task` → `AgentRun` (1..n). `AgentProfile` is workspace-wide and referenced by tasks and runs (`onDelete: Restrict`). `AgentRun` has `ToolExecution` (unique `runId, callId`) and `ApprovalRequest` (1:1 with `ToolExecution` when created for approval), and `ExecutionLog`. `ToolDefinition`, `ProviderSetting`, `WorkerHeartbeat` complete the model. JSON columns store `Project.config`, `Task.input`, `AgentRun.input/output/plan`, tool input/output and log data.
+`Workspace` → `Project` → `Task` → `AgentRun` (1..n). `WorkspaceMember` links users to workspaces with a role. `AgentProfile` belongs to a workspace, or is built-in when `workspaceId` is null. It is referenced by tasks and runs (`onDelete: Restrict`). `AgentRun` has `ToolExecution` (unique `runId, callId`) and `ApprovalRequest` (1:1 with `ToolExecution` when created for approval), and `ExecutionLog`. A team run has one `ExecutionPlan` with `PlanStep` rows. `UsageRecord`, `ModelRoute`, `ModelPrice`, `WorkspaceToolPolicy`, `WorkspaceInvitation` and `AuditEvent` belong to a workspace. `AiProviderConnection` and the GitHub tables belong to a user. `ToolDefinition`, `ProviderSetting`, `WorkerHeartbeat` complete the model. JSON columns store `Project.config`, `Task.input`, `AgentRun.input/output/plan`, tool input/output and log data.
 
 ## Security
 
 - Passwords: bcrypt (10 rounds). Tokens: HS256 JWT via `jose`, subject = user id, TTL `AUTH_TOKEN_TTL_SECONDS`. Secrets are read from env; API responses never include hashes or keys.
 - Rate limiting: `@fastify/rate-limit` (1000/min global, 20/min on `/auth/login` and `/auth/register`).
 - Validation: every body, param and query passes a Zod schema; failures return `400 VALIDATION_ERROR` with issue details.
-- Authorization: projects are owned by a user; runs, tasks, approvals and dashboard data are filtered through `project.userId`.
+- Authorization: by workspace membership and role. See [SECURITY.md](SECURITY.md).
 - Redaction: `redactSecrets` / `redactValue` mask env values, credential URLs, bearer tokens, `tvly-` keys and secret-named fields in logs, stored errors and tool output.
 - CORS restricted to `WEB_ORIGIN` origins.
 

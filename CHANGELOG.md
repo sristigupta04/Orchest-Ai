@@ -1,0 +1,25 @@
+# Changelog
+
+## Unreleased (V2, phases 1 to 6)
+
+### Added
+- Workspaces, five roles, invitation links and an audit trail.
+- Tool rules per workspace.
+- Gemini, OpenRouter and custom OpenAI-compatible providers.
+- Automatic model routing, fallbacks, usage records, entered prices and monthly budgets.
+- Team runs: a plan that a person approves, parallel steps, and one combined answer.
+- Screens for workspace, models, usage, AI connections and GitHub.
+- Run leases and a recovery sweep for team runs.
+
+### Changed
+- V1 agents are now built-in agents. Only the platform admin can edit them. Anyone who can create agents can copy them.
+- `PATCH /tools/:name` needs the platform admin.
+- `WORKER_CONCURRENCY` defaults to 3 instead of 1, and `LLM_TIMEOUT_MS` to 120000 instead of 30000.
+- The Settings page shows your AI connections instead of environment variables, which runs did not use.
+
+### Fixed
+- The project did not build, and the API and worker did not start.
+- Any user could edit or delete any agent, and turn off tool approval for everyone.
+- Runs could stay "running" forever after the worker gave up.
+- Temporary tool failures were never retried.
+- Answers cut off by the model's output limit looked complete.

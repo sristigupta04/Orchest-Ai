@@ -120,7 +120,7 @@ export class MockProvider implements LlmProvider {
 
     const snippet = truncate(userText.replace(/\s+/g, ' ').trim(), 300);
     return {
-      content: `Mock provider response: I received the task "${snippet}". No tool call was requested. Configure a real provider (anthropic) on the agent profile to use a real language model.`,
+      content: `Mock provider response: I received the task "${snippet}". No tool call was requested. Choose a real provider on the agent to use a real language model.`,
       toolCalls: [],
       stopReason: 'end_turn',
       provider: 'mock',
