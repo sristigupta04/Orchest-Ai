@@ -104,7 +104,8 @@ Each model call goes through `ModelGateway.complete`:
 2. Make the list of models to try. An agent with a fixed provider uses its model, then its fallbacks. An agent set to `auto` uses the workspace route for the kind of task, then the `general` route. Without any route it uses the default Cloudflare model.
 3. Move a provider to the end if its last three calls in five minutes all failed.
 4. Try each model in order, with the keys of the person who started the run. For Cloudflare, the server's shared account is used when that person has not connected their own.
-5. Save a `UsageRecord` for each call, including failed ones. Reported and estimated cost are separate columns.
+5. Add today's date to the instructions. Models do not know it and otherwise assume an old year.
+6. Save a `UsageRecord` for each call, including failed ones. Reported and estimated cost are separate columns.
 
 The mock provider is used only when an agent is set to it.
 
@@ -136,7 +137,7 @@ HTTP 429, 5xx and network errors are retryable. Other 4xx errors are permanent.
 ## Tools
 
 - `ToolRegistry` holds executable tools; `ToolDefinition` (DB) holds operator overrides.
-- `web_search` calls `${TAVILY_API_URL}/search`. Missing `TAVILY_API_KEY` → `ToolError("TOOL_NOT_CONFIGURED")` before any network call. Invalid input → `TOOL_INVALID_INPUT`. Empty results → `TOOL_EMPTY_RESULT`. HTTP/network errors → `TOOL_PROVIDER_ERROR`.
+- `web_search` calls `${TAVILY_API_URL}/search`. Missing `TAVILY_API_KEY` → `ToolError("TOOL_NOT_CONFIGURED")` before any network call. Invalid input → `TOOL_INVALID_INPUT`. An empty result is a normal answer with a note, so the agent can search again. Used-up Tavily limit → `TOOL_QUOTA_EXHAUSTED`. Optional inputs: `maxResults`, `topic` (`general` or `news`) and `timeRange`. News results include a publication date. HTTP/network errors → `TOOL_PROVIDER_ERROR`.
 - Registry is synced to `ToolDefinition` at API startup (`syncToolDefinitions`), preserving overrides.
 
 ## Data model (Prisma)

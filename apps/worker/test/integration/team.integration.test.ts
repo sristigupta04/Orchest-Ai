@@ -126,6 +126,12 @@ describe('model gateway and team runs (PostgreSQL)', () => {
   const lastText = (body: ChatBody) => body.messages.at(-1)!.content;
 
   describe('gateway', () => {
+    it('tells every model what day it is', async () => {
+      const t = await setup({});
+      await t.start();
+      expect(requests[0].messages[0].content).toMatch(new RegExp(`Today is \\w+, \\d+ \\w+ ${new Date().getUTCFullYear()}`));
+    });
+
     it('falls back to the next model and records both calls with reported and estimated cost', async () => {
       const t = await setup({
         fallbacks: [{ provider: 'gemini', model: 'backup' }],

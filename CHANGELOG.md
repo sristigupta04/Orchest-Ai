@@ -3,6 +3,7 @@
 ## Unreleased (V2, phases 1 to 6)
 
 ### Added
+- Web search for recent news, with publication dates.
 - Cloudflare Workers AI as the default provider, set with environment variables, and a counter for its free daily allowance.
 - Workspaces, five roles, invitation links and an audit trail.
 - Tool rules per workspace.
@@ -19,6 +20,8 @@
 - The Settings page shows your AI connections instead of environment variables, which runs did not use.
 
 ### Fixed
+- Agents did not know today's date, so they searched for old information and distrusted correct results.
+- A search without results made the whole run fail.
 - The project did not build, and the API and worker did not start.
 - Any user could edit or delete any agent, and turn off tool approval for everyone.
 - Runs could stay "running" forever after the worker gave up.

@@ -2,7 +2,7 @@
 
 AI agent orchestration platform. Run one agent or a team of agents, and approve plans and sensitive actions before they happen.
 
-**Status:** phases 1 to 6 of the [V2 plan](docs/V2_IMPLEMENTATION_PLAN.md) are built. Cloudflare Workers AI is tested with real models. Other AI providers, web search and GitHub are not tested live yet. See [what works and what does not](docs/IMPLEMENTATION_STATUS.md).
+**Status:** phases 1 to 6 of the [V2 plan](docs/V2_IMPLEMENTATION_PLAN.md) are built. Cloudflare Workers AI is tested with real models. Web search is tested too. Other AI providers and GitHub are not tested live yet. See [what works and what does not](docs/IMPLEMENTATION_STATUS.md).
 
 You create a project, give it a task, and an agent run starts. The worker picks the job from RabbitMQ, calls the configured LLM provider, and pauses the run whenever the agent wants to use a tool that needs human permission (for example `web_search`). A reviewer approves or rejects the action in the approval inbox. A rejected action never runs.
 
@@ -106,7 +106,7 @@ These credentials are for local development only. The password is stored as a bc
 
 To use real services:
 
-- `TAVILY_API_KEY` enables the real `web_search` tool.
+- `TAVILY_API_KEY` enables the real `web_search` tool. Create a key at tavily.com, add it to `.env` and restart the API and worker. Each search needs approval unless the platform admin changes that in **Tool registry**.
 
 To use another AI provider, open **Settings**, connect it with your API key, then choose it on an agent. Apart from Cloudflare, keys in `.env` are not used for runs. A Claude or ChatGPT subscription is not an API key.
 

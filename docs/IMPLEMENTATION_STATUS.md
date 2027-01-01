@@ -16,7 +16,7 @@ Last checked: 2027-01-01. States: **Done** (built and tested), **Partial**, **Mi
 | 8 | Skills | Missing | |
 | 9 | MCP | Missing | |
 | 10 | Plugins | Missing | |
-| 11 | Browser and search | Partial | Search through Tavily from V1, needs live check. No browser tool |
+| 11 | Browser and search | Partial | Search through Tavily works live. Agents see short extracts, not whole pages. No browser tool |
 | 12 | Memory and knowledge | Missing | |
 | 13 | Visual workflow engine | Missing | The team plan view is read-only. It is not a workflow editor |
 | 14 | Product screens | Partial | Every built feature has a screen. Templates, notifications and reports do not exist |
@@ -49,9 +49,9 @@ Last checked: 2027-01-01. States: **Done** (built and tested), **Partial**, **Mi
 
 | Suite | Tests | Uses |
 | --- | --- | --- |
-| Shared | 76 | No infrastructure |
+| Shared | 77 | No infrastructure |
 | API | 48 | Real PostgreSQL, fake job queue |
-| Worker | 31 | Real PostgreSQL and RabbitMQ, fake network replies |
+| Worker | 32 | Real PostgreSQL and RabbitMQ, fake network replies |
 
 A browser run on the real local stack (web, API, worker, PostgreSQL, RabbitMQ) covered: sign in, team creation, AI connection, routing with a failing first model, team plan, invitation of a second person, approval by that person, completion, usage and audit trail. The AI in that run was the mock provider and a local stand-in server. The script is not part of the repository.
 
@@ -69,16 +69,19 @@ One agent compared with a team, on three tasks with Gemma 4 26B:
 
 This is one try per task, with several running at the same time, so the times are rough. Both email answers also invented a promise: that customers can still order at the old price this month.
 
+**Tavily web search: verified on 2027-01-01** with real searches by one agent and by a team. The first runs gave outdated answers, because the model assumed it was 2024 and did not believe the search results. Agents now get today's date and rules for using results. The repo rate and news answers after the change were compared with the search results and matched. Not seen live: the error for a used-up search limit.
+
 Not verified, because each needs a credential that is not available:
 
 | Integration | Needs |
 | --- | --- |
 | Anthropic, OpenAI, Gemini, OpenRouter | An API key for each, added in Settings |
-| Tavily search | `TAVILY_API_KEY` |
 | GitHub | A registered GitHub App and the `GITHUB_*` variables |
 
 ## Known limits
 
+- Agents are told to report when sources disagree, but the default model does not do it reliably. In a live test, two of five sources gave another repo rate and the answer did not mention it. Check important facts against the search results on the run page.
+- Agents read short extracts of pages, and nothing checks the quality of a source. One live answer cited LinkedIn and Medium posts.
 - The kind of task is decided by counting words, mostly English ones. Other languages use the "general" route.
 - Budgets are checked before each call. Parallel calls can go slightly over.
 - A cost limit ignores calls with no reported cost and no entered price. Use a token limit as well.

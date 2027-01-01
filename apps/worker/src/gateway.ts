@@ -40,6 +40,12 @@ export function readFallbacks(value: unknown): ModelChoice[] {
   return parsed.success ? parsed.data : [];
 }
 
+/** Models do not know the date and otherwise assume the last year of their training data. */
+function withDate(system: string, now = new Date()): string {
+  const date = now.toLocaleDateString('en-GB', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric', timeZone: 'UTC' });
+  return `${system}\n\nToday is ${date} (UTC). Your own knowledge ends before this date and may be out of date.`;
+}
+
 /** Every model call goes through here: budget check, routing, fallback and usage accounting. */
 export class ModelGateway {
   constructor(private readonly deps: GatewayDeps) {}
@@ -58,7 +64,7 @@ export class ModelGateway {
       const started = Date.now();
       try {
         const provider = await this.provider(candidate.provider, credentialsUserId(run));
-        const response = await provider.complete({ ...request, model: candidate.model });
+        const response = await provider.complete({ ...request, system: withDate(request.system), model: candidate.model });
         await this.record(run, request.purpose, candidate, Date.now() - started, response);
         if (candidates.length > 1) {
           await this.deps.log(run.id, 'info', `Chose ${candidate.provider}/${candidate.model}: ${candidate.reason}.`, {

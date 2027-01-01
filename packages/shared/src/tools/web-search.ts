@@ -8,7 +8,10 @@ export const DEFAULT_TAVILY_TIMEOUT_MS = 15000;
 
 export const webSearchInputSchema = z.object({
   query: z.string().trim().min(1, 'query is required').max(400, 'query is too long'),
-  maxResults: z.number().int().min(1).max(10).optional(),
+  // Models sometimes send odd values for optional fields. Use the default instead of failing the run.
+  maxResults: z.number().int().min(1).max(10).optional().catch(undefined),
+  topic: z.enum(['general', 'news']).optional().catch(undefined),
+  timeRange: z.enum(['day', 'week', 'month', 'year']).optional().catch(undefined),
 });
 
 export type WebSearchInput = z.infer<typeof webSearchInputSchema>;
@@ -18,6 +21,8 @@ export interface TavilyResult {
   url: string;
   snippet: string;
   score: number | null;
+  /** Only news searches return a date. */
+  publishedDate: string | null;
 }
 
 export interface WebSearchOutput {
@@ -25,6 +30,7 @@ export interface WebSearchOutput {
   query: string;
   answer: string | null;
   results: TavilyResult[];
+  note?: string;
 }
 
 interface TavilyRawResult {
@@ -32,6 +38,7 @@ interface TavilyRawResult {
   url?: string;
   content?: string;
   score?: number;
+  published_date?: string | null;
 }
 
 interface TavilyRawResponse {
@@ -52,7 +59,7 @@ function truncate(text: string, max: number): string {
 export const webSearchTool: OrchestTool = {
   name: WEB_SEARCH_TOOL_NAME,
   description:
-    'Search the public web with Tavily and return ranked results with titles, URLs and short snippets.',
+    'Search the public web and return ranked results with titles, URLs and short snippets. When the question is about news, announcements or a recent period, always set topic to "news" and timeRange to that period; those results include their publication date.',
   inputSchema: {
     type: 'object',
     properties: {
@@ -63,6 +70,16 @@ export const webSearchTool: OrchestTool = {
         minimum: 1,
         maximum: 10,
         default: 5,
+      },
+      topic: {
+        type: 'string',
+        enum: ['general', 'news'],
+        description: 'Use "news" for recent events and announcements. Defaults to "general".',
+      },
+      timeRange: {
+        type: 'string',
+        enum: ['day', 'week', 'month', 'year'],
+        description: 'Only return pages from this recent period.',
       },
     },
     required: ['query'],
@@ -112,6 +129,8 @@ export const webSearchTool: OrchestTool = {
             query: parsed.data.query,
             max_results: parsed.data.maxResults ?? 5,
             search_depth: 'basic',
+            ...(parsed.data.topic ? { topic: parsed.data.topic } : {}),
+            ...(parsed.data.timeRange ? { time_range: parsed.data.timeRange } : {}),
           }),
           signal: controller.signal,
         });
@@ -130,6 +149,10 @@ export const webSearchTool: OrchestTool = {
       }
 
       if (!response.ok) {
+        // Tavily uses these two codes when the plan or the spending limit is used up.
+        if (response.status === 432 || response.status === 433) {
+          throw new ToolError('TOOL_QUOTA_EXHAUSTED', 'The Tavily search limit of this account is used up.');
+        }
         const bodyText = await response.text().catch(() => '');
         throw new ToolError(
           'TOOL_PROVIDER_ERROR',
@@ -144,16 +167,14 @@ export const webSearchTool: OrchestTool = {
         url: item.url ?? '',
         snippet: truncate(item.content ?? '', 600),
         score: typeof item.score === 'number' ? item.score : null,
+        publishedDate: item.published_date ?? null,
       }));
-      if (results.length === 0) {
-        throw new ToolError('TOOL_EMPTY_RESULT', `Tavily returned no results for query "${parsed.data.query}".`);
-      }
-
       const output: WebSearchOutput = {
         provider: 'tavily',
         query: json.query ?? parsed.data.query,
         answer: typeof json.answer === 'string' ? json.answer : null,
         results,
+        ...(results.length === 0 ? { note: 'Nothing was found. Try other words or a longer timeRange, or say that nothing was found.' } : {}),
       };
       return {
         output,
