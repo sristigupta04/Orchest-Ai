@@ -168,6 +168,21 @@ Each tool declares `access`. A `write` tool changes something outside OrchestAI.
 - `use_skill` does not go through the tool gateway, because it only reads text that the workspace wrote.
 - A test run (`testSkillVersionId`) offers exactly one version, also when the skill is private or off.
 
+## Workflows (`apps/worker/src/workflow.ts`)
+
+- `packages/shared/src/workflow.ts` describes the graph. The web app edits it, the API checks it and the worker runs it, so all three use the same rules.
+- A run copies the definition. Later edits do not change it.
+- `WorkflowStep` rows are the only state. `advanceWorkflow` reads them, does what is possible and returns. A restart continues at the same place.
+- Steps that do work (agent, model, tool, API, approval) are child runs. Conditions, merges and waiting are decided at once. At most four steps run at the same time.
+- Every five seconds the worker starts due schedules and wakes runs whose waiting time is over. `dedupeKey` stops two workers from starting the same schedule twice.
+
+## Chat and notifications
+
+- Each chat message is a `Task` with an agent run and a `conversationId`. So tools, approvals, limits, usage and recovery work as in every other run.
+- The worker gives the model the last 20 finished turns, up to 40,000 characters.
+- While a model answers, the gateway looks once per second whether the run was stopped, and then ends the call.
+- After each job the worker writes notifications. The pair of person and key is unique, so a repeated job does not notify twice.
+
 ## Memory and knowledge (`packages/shared/src/knowledge.ts`)
 
 - **Memory** holds short notes. A run gets the active notes of its workspace, project and agent, and those about the person who started it, up to 5,000 characters. Notes that share words with the task come first.
@@ -187,7 +202,7 @@ Each tool declares `access`. A `write` tool changes something outside OrchestAI.
 
 ## Data model (Prisma)
 
-`Workspace` → `Project` → `Task` → `AgentRun` (1..n). `WorkspaceMember` links users to workspaces with a role. `AgentProfile` belongs to a workspace, or is built-in when `workspaceId` is null. It is referenced by tasks and runs (`onDelete: Restrict`). `AgentRun` has `ToolExecution` (unique `runId, callId`) and `ApprovalRequest` (1:1 with `ToolExecution` when created for approval), and `ExecutionLog`. A team run has one `ExecutionPlan` with `PlanStep` rows. `UsageRecord`, `ModelRoute`, `ModelPrice`, `WorkspaceToolPolicy`, `WorkspaceInvitation` and `AuditEvent` belong to a workspace. `AiProviderConnection` and the GitHub tables belong to a user. `ToolDefinition`, `ProviderSetting`, `WorkerHeartbeat` complete the model. JSON columns store `Project.config`, `Task.input`, `AgentRun.input/output/plan`, tool input/output and log data.
+`Workspace` → `Project` → `Task` → `AgentRun` (1..n). `WorkspaceMember` links users to workspaces with a role. `AgentProfile` belongs to a workspace, or is built-in when `workspaceId` is null. It is referenced by tasks and runs (`onDelete: Restrict`). `AgentRun` has `ToolExecution` (unique `runId, callId`) and `ApprovalRequest` (1:1 with `ToolExecution` when created for approval), and `ExecutionLog`. A team run has one `ExecutionPlan` with `PlanStep` rows. `UsageRecord`, `ModelRoute`, `ModelPrice`, `WorkspaceToolPolicy`, `WorkspaceInvitation` and `AuditEvent` belong to a workspace. `AiProviderConnection` and the GitHub tables belong to a user. `ToolDefinition`, `ProviderSetting`, `WorkerHeartbeat` complete the model. A `Workflow` has `WorkflowVersion` rows, and each run of it a `WorkflowRun` with `WorkflowStep` rows. A `Conversation` and a `Notification` belong to one person in one workspace. JSON columns store `Project.config`, `Task.input`, `AgentRun.input/output/plan`, tool input/output and log data.
 
 ## Security
 

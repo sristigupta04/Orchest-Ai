@@ -44,23 +44,25 @@ enum LogLevel {
 }
 
 model User {
-  id           String          @id @default(cuid())
-  email        String          @unique
-  name         String
-  passwordHash String
-  role         String          @default("member")
-  createdAt    DateTime        @default(now())
-  updatedAt    DateTime        @updatedAt
-  projects     Project[]
-  approvals    ApprovalRequest[] @relation("ApprovalDecidedBy")
-  aiConnections      AiProviderConnection[]
-  githubConnection   GitHubConnection?
-  repoSelections     GitHubRepoSelection[]
-  githubOAuthStates  GitHubOAuthState[]
-  memberships        WorkspaceMember[]
-  mcpServers         McpServer[]
-  signIns            IntegrationSignIn[]
-  memories Memory[]
+  id                String                 @id @default(cuid())
+  email             String                 @unique
+  name              String
+  passwordHash      String
+  role              String                 @default("member")
+  createdAt         DateTime               @default(now())
+  updatedAt         DateTime               @updatedAt
+  projects          Project[]
+  approvals         ApprovalRequest[]      @relation("ApprovalDecidedBy")
+  aiConnections     AiProviderConnection[]
+  githubConnection  GitHubConnection?
+  repoSelections    GitHubRepoSelection[]
+  githubOAuthStates GitHubOAuthState[]
+  memberships       WorkspaceMember[]
+  mcpServers        McpServer[]
+  signIns           IntegrationSignIn[]
+  memories          Memory[]
+  conversations     Conversation[]
+  notifications     Notification[]
 }
 
 /// One row per model call, including failed calls.
@@ -108,12 +110,12 @@ model ModelRoute {
 }
 
 model ModelPrice {
-  workspaceId          String
-  workspace            Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
-  provider             String
-  model                String
-  inputUsdPerMillion   Float
-  outputUsdPerMillion  Float
+  workspaceId         String
+  workspace           Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  provider            String
+  model               String
+  inputUsdPerMillion  Float
+  outputUsdPerMillion Float
 
   @@id([workspaceId, provider, model])
 }
@@ -170,23 +172,23 @@ enum WorkspaceRole {
 }
 
 model Workspace {
-  id           String                @id @default(cuid())
-  name         String
-  kind         WorkspaceKind         @default(team)
-  createdAt    DateTime              @default(now())
-  updatedAt    DateTime              @updatedAt
-  members      WorkspaceMember[]
-  invitations  WorkspaceInvitation[]
-  projects     Project[]
-  agents       AgentProfile[]
-  skills       Skill[]
-  mcpServers   McpServer[]
-  plugins      PluginInstallation[]
-  toolPolicies WorkspaceToolPolicy[]
-  auditEvents  AuditEvent[]
-  usage        UsageRecord[]
-  modelRoutes  ModelRoute[]
-  modelPrices  ModelPrice[]
+  id                  String                @id @default(cuid())
+  name                String
+  kind                WorkspaceKind         @default(team)
+  createdAt           DateTime              @default(now())
+  updatedAt           DateTime              @updatedAt
+  members             WorkspaceMember[]
+  invitations         WorkspaceInvitation[]
+  projects            Project[]
+  agents              AgentProfile[]
+  skills              Skill[]
+  mcpServers          McpServer[]
+  plugins             PluginInstallation[]
+  toolPolicies        WorkspaceToolPolicy[]
+  auditEvents         AuditEvent[]
+  usage               UsageRecord[]
+  modelRoutes         ModelRoute[]
+  modelPrices         ModelPrice[]
   /// Budgets reset on the first day of each month (UTC). Null means no limit.
   monthlyTokenLimit   Int?
   monthlyCostLimitUsd Float?
@@ -197,34 +199,36 @@ model Workspace {
   documents           KnowledgeDocument[]
   workflows           Workflow[]
   apiKeys             ApiKey[]
+  conversations       Conversation[]
+  notifications       Notification[]
 }
 
 /// `draft` is what people edit. Triggers start the published version only.
 model Workflow {
-  id               String    @id @default(cuid())
-  workspaceId      String
-  workspace        Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
-  projectId        String
-  project          Project   @relation(fields: [projectId], references: [id], onDelete: Cascade)
-  name             String
-  description      String    @default("")
-  draft            Json
+  id                      String            @id @default(cuid())
+  workspaceId             String
+  workspace               Workspace         @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  projectId               String
+  project                 Project           @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  name                    String
+  description             String            @default("")
+  draft                   Json
   /// Goes up with each change of the draft, so two people cannot overwrite each other.
-  revision         Int       @default(1)
-  publishedVersion Int?
+  revision                Int               @default(1)
+  publishedVersion        Int?
   /// Schedules and webhooks start runs with the access of this person.
-  publishedById    String?
+  publishedById           String?
   /// Turns the schedule or webhook on.
-  active           Boolean   @default(false)
-  nextRunAt        DateTime?
-  triggerError     String?
+  active                  Boolean           @default(false)
+  nextRunAt               DateTime?
+  triggerError            String?
   webhookSecretCiphertext String?
-  createdById      String
-  createdByEmail   String
-  createdAt        DateTime  @default(now())
-  updatedAt        DateTime  @updatedAt
-  versions         WorkflowVersion[]
-  runs             AgentRun[]
+  createdById             String
+  createdByEmail          String
+  createdAt               DateTime          @default(now())
+  updatedAt               DateTime          @updatedAt
+  versions                WorkflowVersion[]
+  runs                    AgentRun[]
 
   @@index([workspaceId, updatedAt])
   @@index([active, nextRunAt])
@@ -245,15 +249,15 @@ model WorkflowVersion {
 
 /// Holds its own copy of the definition, so edits never change a run.
 model WorkflowRun {
-  runId      String   @id
-  run        AgentRun @relation(fields: [runId], references: [id], onDelete: Cascade)
+  runId      String         @id
+  run        AgentRun       @relation(fields: [runId], references: [id], onDelete: Cascade)
   /// Null for a test of the draft.
   version    Int?
   /// "manual", "test", "schedule" or "webhook"
   trigger    String
   definition Json
   input      Json
-  dedupeKey  String?  @unique
+  dedupeKey  String?        @unique
   steps      WorkflowStep[]
 }
 
@@ -300,59 +304,59 @@ model ApiKey {
 
 /// A short fact for later runs. Agents can only propose one. A person accepts it.
 model Memory {
-  id          String    @id @default(cuid())
-  workspaceId String
-  workspace   Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  id             String        @id @default(cuid())
+  workspaceId    String
+  workspace      Workspace     @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
   /// "user", "project", "workspace" or "agent". The matching id is set.
-  scope       String
-  userId      String?
-  user        User?     @relation(fields: [userId], references: [id], onDelete: Cascade)
-  projectId   String?
-  project     Project?  @relation(fields: [projectId], references: [id], onDelete: Cascade)
-  agentId     String?
-  agent       AgentProfile? @relation(fields: [agentId], references: [id], onDelete: Cascade)
-  content     String
+  scope          String
+  userId         String?
+  user           User?         @relation(fields: [userId], references: [id], onDelete: Cascade)
+  projectId      String?
+  project        Project?      @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  agentId        String?
+  agent          AgentProfile? @relation(fields: [agentId], references: [id], onDelete: Cascade)
+  content        String
   /// "active" or "proposed"
-  status      String    @default("active")
+  status         String        @default("active")
   /// Run that proposed it.
-  sourceRunId String?
+  sourceRunId    String?
   createdByEmail String
-  expiresAt   DateTime?
-  createdAt   DateTime  @default(now())
-  updatedAt   DateTime  @updatedAt
+  expiresAt      DateTime?
+  createdAt      DateTime      @default(now())
+  updatedAt      DateTime      @updatedAt
 
   @@index([workspaceId, scope])
 }
 
 model KnowledgeDocument {
-  id          String    @id @default(cuid())
-  workspaceId String
-  workspace   Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  id             String           @id @default(cuid())
+  workspaceId    String
+  workspace      Workspace        @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
   /// Null means that every project may use it.
-  projectId   String?
-  project     Project?  @relation(fields: [projectId], references: [id], onDelete: Cascade)
-  name        String
-  url         String?
-  mimeType    String
-  size        Int
-  sha256      String
-  tags        String[]
+  projectId      String?
+  project        Project?         @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  name           String
+  url            String?
+  mimeType       String
+  size           Int
+  sha256         String
+  tags           String[]
   /// "indexing" or "ready". Search by words works at once.
-  status      String    @default("indexing")
-  note        String?
-  chunkCount  Int
-  createdById String
+  status         String           @default("indexing")
+  note           String?
+  chunkCount     Int
+  createdById    String
   createdByEmail String
-  createdAt   DateTime  @default(now())
-  updatedAt   DateTime  @updatedAt
-  chunks      KnowledgeChunk[]
+  createdAt      DateTime         @default(now())
+  updatedAt      DateTime         @updatedAt
+  chunks         KnowledgeChunk[]
 
   @@index([workspaceId, createdAt])
 }
 
 /// The migration adds a full-text index on heading and text.
 model KnowledgeChunk {
-  id             String  @id @default(cuid())
+  id             String            @id @default(cuid())
   documentId     String
   document       KnowledgeDocument @relation(fields: [documentId], references: [id], onDelete: Cascade)
   position       Int
@@ -363,7 +367,7 @@ model KnowledgeChunk {
   /// One signed byte per dimension.
   embedding      Bytes?
   /// One bit per dimension, for a fast first selection.
-  embeddingBits  String? @db.VarBit
+  embeddingBits  String?           @db.VarBit
 
   @@index([documentId, position])
 }
@@ -442,53 +446,55 @@ model AuditEvent {
 }
 
 model Project {
-  id          String     @id @default(cuid())
-  name        String
-  description String     @default("")
-  config      Json       @default("{}")
-  userId      String
-  user        User       @relation(fields: [userId], references: [id], onDelete: Cascade)
-  workspaceId String
-  workspace   Workspace  @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
-  tasks       Task[]
-  runs        AgentRun[]
-  memories    Memory[]
-  documents   KnowledgeDocument[]
-  createdAt   DateTime   @default(now())
-  updatedAt   DateTime   @updatedAt
+  id            String              @id @default(cuid())
+  name          String
+  description   String              @default("")
+  config        Json                @default("{}")
+  userId        String
+  user          User                @relation(fields: [userId], references: [id], onDelete: Cascade)
+  workspaceId   String
+  workspace     Workspace           @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  tasks         Task[]
+  runs          AgentRun[]
+  memories      Memory[]
+  documents     KnowledgeDocument[]
+  createdAt     DateTime            @default(now())
+  updatedAt     DateTime            @updatedAt
+  workflows     Workflow[]
+  conversations Conversation[]
 
   @@index([userId])
   @@index([workspaceId, updatedAt])
   @@index([createdAt])
-  workflows   Workflow[]
 }
 
 /// workspaceId is null for built-in agents: visible to everyone, changed only by the platform admin.
 /// A partial unique index (see migration) keeps built-in names unique.
 model AgentProfile {
-  id           String   @id @default(cuid())
-  workspaceId  String?
-  workspace    Workspace? @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
-  name         String
-  description  String   @default("")
-  systemPrompt String
-  provider     String   @default("mock")
-  model        String   @default("mock-orchestrator")
-  temperature  Float?
+  id            String         @id @default(cuid())
+  workspaceId   String?
+  workspace     Workspace?     @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  name          String
+  description   String         @default("")
+  systemPrompt  String
+  provider      String         @default("mock")
+  model         String         @default("mock-orchestrator")
+  temperature   Float?
   /// Used by the engine itself. Never listed.
-  system       Boolean  @default(false)
+  system        Boolean        @default(false)
   /// Gives saved notes to the agent.
-  useMemory    Boolean  @default(true)
-  memories     Memory[]
-  tools        String[] @default([])
+  useMemory     Boolean        @default(true)
+  memories      Memory[]
+  tools         String[]       @default([])
   /// Ordered [{ provider, model }] to try when the main model fails.
-  fallbacks    Json     @default("[]")
-  enabled      Boolean  @default(true)
-  createdAt    DateTime @default(now())
-  updatedAt    DateTime @updatedAt
-  skills       AgentSkill[]
-  tasks        Task[]
-  runs         AgentRun[]
+  fallbacks     Json           @default("[]")
+  enabled       Boolean        @default(true)
+  createdAt     DateTime       @default(now())
+  updatedAt     DateTime       @updatedAt
+  skills        AgentSkill[]
+  tasks         Task[]
+  runs          AgentRun[]
+  conversations Conversation[]
 
   @@unique([workspaceId, name])
 }
@@ -542,76 +548,120 @@ model AgentSkill {
   @@index([skillId])
 }
 
-model Task {
-  id          String        @id @default(cuid())
+/// A chat of one person with one agent. Other people do not see it.
+model Conversation {
+  id          String       @id @default(cuid())
+  workspaceId String
+  workspace   Workspace    @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
   projectId   String
-  project     Project       @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  project     Project      @relation(fields: [projectId], references: [id], onDelete: Cascade)
   agentId     String
-  agent       AgentProfile  @relation(fields: [agentId], references: [id], onDelete: Restrict)
+  agent       AgentProfile @relation(fields: [agentId], references: [id], onDelete: Cascade)
+  userId      String
+  user        User         @relation(fields: [userId], references: [id], onDelete: Cascade)
   title       String
-  description String
-  input       Json          @default("{}")
-  status      RunStatus     @default(queued)
+  createdAt   DateTime     @default(now())
+  updatedAt   DateTime     @updatedAt
+  tasks       Task[]
+
+  @@index([workspaceId, userId, updatedAt])
+}
+
+model Notification {
+  id          String    @id @default(cuid())
+  userId      String
+  user        User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  workspaceId String
+  workspace   Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  /// "approval", "run_completed", "run_failed", "workflow_off", "connection" or "budget"
+  kind        String
+  title       String
+  detail      String    @default("")
+  /// Path in the web app.
+  href        String
+  /// The same event is stored once per person.
+  key         String
+  readAt      DateTime?
+  createdAt   DateTime  @default(now())
+
+  @@unique([userId, key])
+  @@index([userId, readAt, createdAt])
+}
+
+model Task {
+  id             String        @id @default(cuid())
+  projectId      String
+  project        Project       @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  agentId        String
+  agent          AgentProfile  @relation(fields: [agentId], references: [id], onDelete: Restrict)
+  title          String
+  description    String
+  input          Json          @default("{}")
+  status         RunStatus     @default(queued)
   /// Runs use this user's saved connections. Null only for rows created before workspaces.
-  createdById String?
-  createdAt   DateTime      @default(now())
-  updatedAt   DateTime      @updatedAt
-  runs        AgentRun[]
+  createdById    String?
+  /// Set when the task is one message of a chat. Lists of tasks and runs leave these out.
+  conversationId String?
+  conversation   Conversation? @relation(fields: [conversationId], references: [id], onDelete: Cascade)
+  createdAt      DateTime      @default(now())
+  updatedAt      DateTime      @updatedAt
+  runs           AgentRun[]
 
   @@index([projectId, createdAt])
+  @@index([conversationId, createdAt])
   @@index([status])
   @@index([agentId])
 }
 
 model AgentRun {
-  id              String          @id @default(cuid())
-  taskId          String
-  task            Task            @relation(fields: [taskId], references: [id], onDelete: Cascade)
-  projectId       String
-  project         Project         @relation(fields: [projectId], references: [id], onDelete: Cascade)
-  agentId         String
-  agent           AgentProfile    @relation(fields: [agentId], references: [id], onDelete: Restrict)
-  status          RunStatus       @default(queued)
-  input           Json            @default("{}")
-  output          Json?
-  plan            Json?
-  error           String?
-  attempt         Int             @default(0)
-  maxAttempts     Int             @default(3)
-  cancelRequested Boolean         @default(false)
-  maxSteps        Int             @default(20)
-  maxTokens       Int             @default(200000)
-  tokensUsed      Int             @default(0)
-  finishReason    String?
-  createdById     String?
+  id                 String            @id @default(cuid())
+  taskId             String
+  task               Task              @relation(fields: [taskId], references: [id], onDelete: Cascade)
+  projectId          String
+  project            Project           @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  agentId            String
+  agent              AgentProfile      @relation(fields: [agentId], references: [id], onDelete: Restrict)
+  status             RunStatus         @default(queued)
+  input              Json              @default("{}")
+  output             Json?
+  plan               Json?
+  error              String?
+  attempt            Int               @default(0)
+  maxAttempts        Int               @default(3)
+  cancelRequested    Boolean           @default(false)
+  maxSteps           Int               @default(20)
+  maxTokens          Int               @default(200000)
+  tokensUsed         Int               @default(0)
+  finishReason       String?
+  createdById        String?
   /// Set on the runs a team run starts for its steps.
-  parentRunId     String?
-  parentRun       AgentRun?       @relation("ChildRuns", fields: [parentRunId], references: [id], onDelete: Cascade)
-  childRuns       AgentRun[]      @relation("ChildRuns")
+  parentRunId        String?
+  parentRun          AgentRun?         @relation("ChildRuns", fields: [parentRunId], references: [id], onDelete: Cascade)
+  childRuns          AgentRun[]        @relation("ChildRuns")
   /// Set on a workflow run and on the runs of its steps.
-  workflowId      String?
-  workflow        Workflow?       @relation(fields: [workflowId], references: [id], onDelete: SetNull)
-  workflowRun     WorkflowRun?
-  workflowStep    WorkflowStep?
+  workflowId         String?
+  workflow           Workflow?         @relation(fields: [workflowId], references: [id], onDelete: SetNull)
+  workflowRun        WorkflowRun?
+  workflowStep       WorkflowStep?
   /// "agent" runs one agent. "team" and "workflow" start child runs. "llm", "tool" and "approval" are single steps of a workflow.
-  kind            String          @default("agent")
-  teamPlan        ExecutionPlan?  @relation("TeamPlan")
-  planStep        PlanStep?       @relation("StepRun")
+  kind               String            @default("agent")
+  teamPlan           ExecutionPlan?    @relation("TeamPlan")
+  planStep           PlanStep?         @relation("StepRun")
   /// Set on a test of one skill version. The run is then offered only this skill.
   testSkillVersionId String?
-  testSkillVersion   SkillVersion? @relation(fields: [testSkillVersionId], references: [id], onDelete: SetNull)
+  testSkillVersion   SkillVersion?     @relation(fields: [testSkillVersionId], references: [id], onDelete: SetNull)
   /// Held by the worker that is processing the run. Expires if that worker dies.
-  leaseOwner      String?
-  leaseExpiresAt  DateTime?
-  queuedAt        DateTime        @default(now())
-  startedAt       DateTime?
-  finishedAt      DateTime?
-  createdAt       DateTime        @default(now())
-  updatedAt       DateTime        @updatedAt
-  logs            ExecutionLog[]
-  toolExecutions  ToolExecution[]
-  approvals       ApprovalRequest[]
-  files           RunFile[]
+  leaseOwner         String?
+  leaseExpiresAt     DateTime?
+  queuedAt           DateTime          @default(now())
+  startedAt          DateTime?
+  finishedAt         DateTime?
+  createdAt          DateTime          @default(now())
+  updatedAt          DateTime          @updatedAt
+  logs               ExecutionLog[]
+  toolExecutions     ToolExecution[]
+  approvals          ApprovalRequest[]
+  files              RunFile[]
 
   @@index([status])
   @@index([taskId])
@@ -732,29 +782,29 @@ model ToolDefinition {
 }
 
 model ToolExecution {
-  id         String              @id @default(cuid())
-  runId      String
-  run        AgentRun            @relation(fields: [runId], references: [id], onDelete: Cascade)
-  toolName   String
-  callId     String?
-  input      Json
-  output     Json?
-  status     ToolExecutionStatus @default(awaiting_approval)
-  error      String?
-  errorCode  String?
+  id          String              @id @default(cuid())
+  runId       String
+  run         AgentRun            @relation(fields: [runId], references: [id], onDelete: Cascade)
+  toolName    String
+  callId      String?
+  input       Json
+  output      Json?
+  status      ToolExecutionStatus @default(awaiting_approval)
+  error       String?
+  errorCode   String?
   /// Tool version the input was checked and approved for. Null for rows from before the tool gateway.
   toolVersion String?
   /// Set when the call starts. Rate limits count these.
-  startedAt  DateTime?
-  finishedAt DateTime?
-  createdAt  DateTime            @default(now())
-  updatedAt  DateTime            @updatedAt
-  approval   ApprovalRequest?    @relation("ApprovalToolExecution")
+  startedAt   DateTime?
+  finishedAt  DateTime?
+  createdAt   DateTime            @default(now())
+  updatedAt   DateTime            @updatedAt
+  approval    ApprovalRequest?    @relation("ApprovalToolExecution")
 
+  @@unique([runId, callId])
   @@index([runId])
   @@index([status])
   @@index([toolName, startedAt])
-  @@unique([runId, callId])
 }
 
 model ApprovalRequest {
@@ -780,13 +830,13 @@ model ApprovalRequest {
 }
 
 model ExecutionLog {
-  id        String    @id @default(cuid())
+  id        String   @id @default(cuid())
   runId     String
-  run       AgentRun  @relation(fields: [runId], references: [id], onDelete: Cascade)
-  level     LogLevel  @default(info)
+  run       AgentRun @relation(fields: [runId], references: [id], onDelete: Cascade)
+  level     LogLevel @default(info)
   message   String
   data      Json?
-  createdAt DateTime  @default(now())
+  createdAt DateTime @default(now())
 
   @@index([runId, createdAt])
   @@index([createdAt])
@@ -807,21 +857,21 @@ model ProviderSetting {
 }
 
 model AiProviderConnection {
-  id               String   @id @default(cuid())
+  id               String    @id @default(cuid())
   userId           String
-  user             User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  user             User      @relation(fields: [userId], references: [id], onDelete: Cascade)
   provider         String
-  label            String   @default("")
+  label            String    @default("")
   baseUrl          String?
   apiKeyCiphertext String
   apiKeyLast4      String
   defaultModel     String?
-  status           String   @default("untested")
+  status           String    @default("untested")
   /// Model names returned by the provider at the last successful test.
-  models           String[] @default([])
+  models           String[]  @default([])
   lastTestedAt     DateTime?
-  createdAt        DateTime @default(now())
-  updatedAt        DateTime @updatedAt
+  createdAt        DateTime  @default(now())
+  updatedAt        DateTime  @updatedAt
 
   @@unique([userId, provider])
   @@index([userId])
@@ -856,16 +906,16 @@ model GitHubRepoSelection {
 }
 
 model GitHubOAuthState {
-  id                       String    @id @default(cuid())
-  stateHash                String    @unique
-  userId                   String
-  user                     User      @relation(fields: [userId], references: [id], onDelete: Cascade)
-  codeVerifierCiphertext   String
-  redirectUri              String
-  installationId           String?
-  expiresAt                DateTime
-  usedAt                   DateTime?
-  createdAt                DateTime  @default(now())
+  id                     String    @id @default(cuid())
+  stateHash              String    @unique
+  userId                 String
+  user                   User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  codeVerifierCiphertext String
+  redirectUri            String
+  installationId         String?
+  expiresAt              DateTime
+  usedAt                 DateTime?
+  createdAt              DateTime  @default(now())
 
   @@index([userId])
   @@index([expiresAt])

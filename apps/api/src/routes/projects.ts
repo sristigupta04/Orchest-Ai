@@ -10,6 +10,9 @@ import { parseInput } from '../lib/parse.js';
 import { notFound } from '../errors.js';
 import { currentWorkspace, recordAudit, requireProject, visibleAgents } from '../services/access.js';
 import { shapeRun } from '../serializers.js';
+import { NOT_A_CHAT } from '../services/tasks.js';
+
+const LISTED = { tasks: { where: NOT_A_CHAT }, runs: { where: { parentRunId: null, task: NOT_A_CHAT } } } as const;
 
 type ProjectWithCounts = {
   _count?: { tasks: number; runs: number };
@@ -40,7 +43,7 @@ export async function projectRoutes(app: FastifyInstance): Promise<void> {
     const projects = await app.prisma.project.findMany({
       where: { workspaceId: workspace.id },
       orderBy: { updatedAt: 'desc' },
-      include: { _count: { select: { tasks: true, runs: { where: { parentRunId: null } } } } },
+      include: { _count: { select: LISTED } },
     });
     return { projects: projects.map(shapeProject) };
   });
@@ -57,7 +60,7 @@ export async function projectRoutes(app: FastifyInstance): Promise<void> {
         userId: request.user!.id,
         workspaceId: workspace.id,
       },
-      include: { _count: { select: { tasks: true, runs: { where: { parentRunId: null } } } } },
+      include: { _count: { select: LISTED } },
     });
     app.appLog.info('Project created', { projectId: project.id, userId: request.user!.id });
     return reply.code(201).send({ project: shapeProject(project) });
@@ -67,7 +70,7 @@ export async function projectRoutes(app: FastifyInstance): Promise<void> {
     const { id } = parseInput(idParamSchema, request.params);
     const project = await requireProject(app, request.user!.id, id);
     const tasks = await app.prisma.task.findMany({
-      where: { projectId: id },
+      where: { projectId: id, ...NOT_A_CHAT },
       orderBy: { createdAt: 'desc' },
       take: 25,
       include: {
@@ -99,7 +102,7 @@ export async function projectRoutes(app: FastifyInstance): Promise<void> {
     const project = await app.prisma.project.update({
       where: { id },
       data,
-      include: { _count: { select: { tasks: true, runs: { where: { parentRunId: null } } } } },
+      include: { _count: { select: LISTED } },
     });
     return { project: shapeProject(project) };
   });

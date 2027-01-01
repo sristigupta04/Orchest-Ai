@@ -23,6 +23,7 @@ import {
 import { RunFiles } from '@/components/RunFiles';
 import { TeamPlan } from '@/components/TeamPlan';
 import { useWorkspace } from '@/components/workspace';
+import { Answer } from '@/components/Answer';
 import { StatusBadge } from '@/components/StatusBadge';
 import { WorkflowRun } from '@/components/workflow/WorkflowRun';
 
@@ -215,8 +216,8 @@ export default function RunDetailPage() {
             {run.status === 'completed' && (
               <>
                 {hasOutputContent ? (
-                  <div className="whitespace-pre-wrap break-words rounded-lg border border-slate-200 bg-slate-50 p-3 text-sm leading-relaxed text-slate-800">
-                    {run.output?.content}
+                  <div className="rounded-lg border border-slate-200 p-4">
+                    <Answer>{run.output?.content ?? ''}</Answer>
                   </div>
                 ) : (
                   <p className="text-sm text-slate-500">The run completed without text output.</p>

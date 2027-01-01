@@ -286,3 +286,15 @@ export interface WorkflowRunDto {
   input: Record<string, unknown>;
   steps: WorkflowStepDto[];
 }
+
+export interface NotificationDto {
+  id: string;
+  kind: string;
+  title: string;
+  detail: string;
+  href: string;
+  readAt: string | null;
+  createdAt: string;
+  workspaceId: string;
+  workspaceName: string;
+}

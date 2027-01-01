@@ -1,8 +1,14 @@
 # Changelog
 
-## Unreleased (V2, phases 1 to 12)
+## Unreleased (V2, phases 1 to 14)
 
 ### Added
+- Chat with one agent, with memory of the chat, tools, approvals, files and a stop button. Chats are private.
+- Notifications for approvals, finished and failed runs, and schedules or connections that stopped working.
+- Tasks page with search, filters and "Run again". Logs page for the whole workspace.
+- Overview: runs per day and a list of first steps.
+- Workflows: a visual editor with 15 kinds of steps, versions, schedules, signed webhooks, retry from the failed step, and 12 templates.
+- Saved API keys for the "API" step. Each key is sent only to its own host.
 - Memory: short notes about a person, project, workspace or agent. Agents can suggest notes, and a person accepts them.
 - Knowledge: PDFs, text files and web pages that agents search and cite, by words and by meaning.
 - `search_past_results`: agents find results of earlier tasks in the same project.
@@ -27,6 +33,8 @@
 - Run leases and a recovery sweep for team runs.
 
 ### Changed
+- Answers show headings, lists, tables and links. Images in answers are not loaded.
+- Stopping a run also ends a model call that is in progress. Before, it waited for the answer.
 - The menu is grouped. "Dashboard" is now "Overview".
 - Dialogs keep the keyboard focus inside and give it back when they close. Form hints and errors are linked to their fields.
 - Tools have limits per workspace and hour: 30 for web search, 300 for each GitHub tool.

@@ -141,6 +141,17 @@ export const createTaskSchema = z.object({
   testSkill: z.object({ skillId: z.string().min(1).max(64), version: z.number().int().min(1) }).optional(),
 });
 
+export const chatMessageSchema = z.object({ message: z.string().trim().min(1, 'Write a message').max(8000) });
+export const createConversationSchema = chatMessageSchema.extend({
+  agentId: z.string().min(1).max(64),
+  /** The agent uses the knowledge and notes of this project. Without it, the first project is used. */
+  projectId: z.string().min(1).max(64).optional(),
+});
+export const updateConversationSchema = z
+  .object({ title: z.string().trim().min(1).max(120), agentId: z.string().min(1).max(64) })
+  .partial()
+  .refine((value) => Object.keys(value).length > 0, { message: 'Provide at least one field to update' });
+
 export const approvalDecisionSchema = z.object({
   note: z.string().trim().max(2000).optional().default(''),
 });

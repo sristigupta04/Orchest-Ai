@@ -46,6 +46,11 @@ function withDate(system: string, now = new Date()): string {
   return `${system}\n\nToday is ${date} (UTC). Your own knowledge ends before this date and may be out of date.`;
 }
 
+const STOP_CHECK_MS = 1000;
+
+/** A person stopped the run while a model was answering. */
+export class RunStoppedError extends Error {}
+
 /** Every model call goes through here: budget check, routing, fallback and usage accounting. */
 export class ModelGateway {
   constructor(private readonly deps: GatewayDeps) {}
@@ -62,9 +67,16 @@ export class ModelGateway {
     const errors: ProviderError[] = [];
     for (const [index, candidate] of candidates.entries()) {
       const started = Date.now();
+      const stop = new AbortController();
+      const timer = setInterval(() => {
+        void this.deps.prisma.agentRun
+          .findUnique({ where: { id: run.id }, select: { cancelRequested: true } })
+          .then((current) => (!current || current.cancelRequested) && stop.abort())
+          .catch(() => undefined);
+      }, STOP_CHECK_MS);
       try {
         const provider = await this.provider(candidate.provider, credentialsUserId(run));
-        const response = await provider.complete({ ...request, system: withDate(request.system), model: candidate.model });
+        const response = await provider.complete({ ...request, system: withDate(request.system), model: candidate.model }, { signal: stop.signal });
         await this.record(run, request.purpose, candidate, Date.now() - started, response);
         if (candidates.length > 1) {
           await this.deps.log(run.id, 'info', `Chose ${candidate.provider}/${candidate.model}: ${candidate.reason}.`, {
@@ -73,6 +85,10 @@ export class ModelGateway {
         }
         return response;
       } catch (error) {
+        if (stop.signal.aborted) {
+          await this.record(run, request.purpose, candidate, Date.now() - started, null, 'STOPPED');
+          throw new RunStoppedError('Stopped while the model was answering.');
+        }
         if (!(error instanceof ProviderError)) throw error;
         errors.push(error);
         // A missing connection is a settings problem, not a failed call.
@@ -88,6 +104,8 @@ export class ModelGateway {
             { code: error.code },
           );
         }
+      } finally {
+        clearInterval(timer);
       }
     }
     // Prefer an error worth retrying, so one bad fallback does not end a run that could recover.
@@ -108,7 +126,7 @@ export class ModelGateway {
     const unhealthy = new Set<string>();
     for (const provider of new Set(candidates.map((candidate) => candidate.provider))) {
       const recent = await this.deps.prisma.usageRecord.findMany({
-        where: { userId: credentialsUserId(run), provider, createdAt: { gt: new Date(Date.now() - HEALTH_WINDOW_MS) } },
+        where: { userId: credentialsUserId(run), provider, createdAt: { gt: new Date(Date.now() - HEALTH_WINDOW_MS) }, OR: [{ ok: true }, { errorCode: { not: 'STOPPED' } }] },
         orderBy: { createdAt: 'desc' },
         take: FAILURES_BEFORE_DEMOTION,
         select: { ok: true },

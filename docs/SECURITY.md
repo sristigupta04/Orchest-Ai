@@ -60,6 +60,23 @@ The **platform admin** (the first account) also controls built-in agents and the
 - Runs find only documents of their own project and documents for all projects.
 - The text of a document and each search question go to Cloudflare to create vectors.
 
+## Workflows
+
+- Publishing fails while an agent, tool, key or schedule is missing. Every run uses the published version it started with.
+- Steps use the same checks as agents: tool rules, approvals, limits, website rules and budgets.
+- A webhook needs a signature over the time and the exact body. A wrong signature and an unknown workflow get the same answer. The same delivery starts only one run.
+- Scheduled and webhook runs act for the person who published the workflow. They stop when that person loses the right to start tasks.
+- A saved API key is encrypted and is sent only to the host it was saved for. Requests that change something need approval.
+- Results of earlier steps are marked as data for the next model.
+
+## Chats and notifications
+
+- Only the person who started a chat can read it. It is not in lists, logs, statistics or the search for past results.
+- There is one exception: people who decide approvals can open a chat message that asked for an approval. They see that message, the answer and the tool calls, not the rest of the chat. A tool input can repeat earlier parts of the chat.
+- Model calls of chats count in Usage.
+- A notification goes only to members of its workspace. Approval notifications go to roles that may decide.
+- Answers never load images and never run HTML. An image address in an answer could send private text to another site.
+
 ## Known gaps
 
 - An agent that reads private data and the web in the same run can still be misled. Give such agents few tools, and keep approvals on.

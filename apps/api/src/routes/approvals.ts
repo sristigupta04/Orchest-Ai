@@ -1,9 +1,9 @@
 import type { FastifyInstance } from 'fastify';
 import { approvalDecisionSchema, approvalListQuerySchema, idParamSchema, TEAM_PLAN_APPROVAL } from '@orchestai/shared';
-import { WORKFLOW_APPROVAL } from '@orchestai/shared/node';
+import { approvalKey, notify, WORKFLOW_APPROVAL } from '@orchestai/shared/node';
 import { parseInput } from '../lib/parse.js';
 import { conflict, notFound, serviceUnavailable } from '../errors.js';
-import { currentWorkspace, requireRun, taskOfMainRun } from '../services/access.js';
+import { currentWorkspace, readableTask, requireRun, taskOfMainRun } from '../services/access.js';
 import { approvalRunInclude, shapeApproval } from '../serializers.js';
 
 const describeAction = (name: string) =>
@@ -16,7 +16,7 @@ export async function approvalRoutes(app: FastifyInstance): Promise<void> {
     const approvals = await app.prisma.approvalRequest.findMany({
       where: {
         ...(query.status !== 'all' ? { status: query.status } : {}),
-        run: { project: { workspaceId: workspace.id } },
+        run: { project: { workspaceId: workspace.id }, task: readableTask(request.user!.id) },
       },
       orderBy: { createdAt: 'desc' },
       take: query.limit,
@@ -28,7 +28,7 @@ export async function approvalRoutes(app: FastifyInstance): Promise<void> {
   app.get('/approvals/:id', { preHandler: app.authenticate }, async (request) => {
     const { id } = parseInput(idParamSchema, request.params);
     const approval = await app.prisma.approvalRequest.findFirst({
-      where: { id, run: { project: { workspace: { members: { some: { userId: request.user!.id } } } } } },
+      where: { id, run: { task: readableTask(request.user!.id) } },
       include: approvalRunInclude,
     });
     if (!approval) throw notFound('Approval request');
@@ -41,8 +41,8 @@ export async function approvalRoutes(app: FastifyInstance): Promise<void> {
     const userId = request.user!.id;
 
     const approval = await app.prisma.approvalRequest.findFirst({
-      where: { id, run: { project: { workspace: { members: { some: { userId } } } } } },
-      include: { run: { include: { task: { select: { id: true } } } } },
+      where: { id, run: { task: readableTask(userId) } },
+      include: { run: { include: { task: { select: { id: true, title: true, conversationId: true } }, project: { select: { workspaceId: true } } } } },
     });
     if (!approval) throw notFound('Approval request');
     await requireRun(app, userId, approval.runId, 'approvals.decide', 'Approval request');
@@ -67,6 +67,7 @@ export async function approvalRoutes(app: FastifyInstance): Promise<void> {
       if (updated.count === 0) {
         throw conflict('APPROVAL_ALREADY_DECIDED', 'This approval request was already decided');
       }
+      await tx.notification.updateMany({ where: { key: approvalKey(id), readAt: null }, data: { readAt: now } });
       await tx.agentRun.update({
         where: { id: approval.runId },
         data: { status: 'running', error: null },
@@ -126,8 +127,8 @@ export async function approvalRoutes(app: FastifyInstance): Promise<void> {
     const userId = request.user!.id;
 
     const approval = await app.prisma.approvalRequest.findFirst({
-      where: { id, run: { project: { workspace: { members: { some: { userId } } } } } },
-      include: { run: { include: { task: { select: { id: true } } } } },
+      where: { id, run: { task: readableTask(userId) } },
+      include: { run: { include: { task: { select: { id: true, title: true, conversationId: true } }, project: { select: { workspaceId: true } } } } },
     });
     if (!approval) throw notFound('Approval request');
     await requireRun(app, userId, approval.runId, 'approvals.decide', 'Approval request');
@@ -149,6 +150,7 @@ export async function approvalRoutes(app: FastifyInstance): Promise<void> {
       if (updated.count === 0) {
         throw conflict('APPROVAL_ALREADY_DECIDED', 'This approval request was already decided');
       }
+      await tx.notification.updateMany({ where: { key: approvalKey(id), readAt: null }, data: { readAt: now } });
       if (approval.toolExecutionId) {
         await tx.toolExecution.updateMany({
           where: { id: approval.toolExecutionId, status: { in: ['awaiting_approval'] } },
@@ -173,6 +175,19 @@ export async function approvalRoutes(app: FastifyInstance): Promise<void> {
         },
       });
     });
+
+    const { createdById, parentRunId, task, project } = approval.run;
+    // In a team or workflow run, the worker tells the person when the whole run has ended.
+    if (createdById && createdById !== userId && !parentRunId && !task.conversationId) {
+      await notify(app.prisma, { userId: createdById }, {
+        workspaceId: project.workspaceId,
+        kind: 'run_failed',
+        title: `Rejected: ${task.title}`,
+        detail: `${describeAction(approval.toolName)} was rejected by ${request.user!.email}. ${body.note}`.trim(),
+        href: `/runs/${approval.runId}`,
+        key: `run:${approval.runId}:${now.getTime()}`,
+      });
+    }
 
     // The rejected run itself is never resumed. A team run must learn that its step has ended.
     // If the queue is down, the worker's recovery sweep wakes it later.

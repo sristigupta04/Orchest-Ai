@@ -119,7 +119,7 @@ export async function modelRoutes(app: FastifyInstance): Promise<void> {
       }),
       app.prisma.usageRecord.groupBy({
         by: ['provider', 'model'],
-        where: { ...where, ok: false },
+        where: { ...where, ok: false, OR: [{ errorCode: null }, { errorCode: { not: 'STOPPED' } }] },
         _count: { _all: true },
       }),
       app.prisma.usageRecord.groupBy({ by: ['agentId'], where, _sum: sums, _count: { _all: true } }),

@@ -3,7 +3,8 @@ import { z } from 'zod';
 import { idParamSchema, isTerminalRunStatus, runListQuerySchema, type RunStatus } from '@orchestai/shared';
 import { parseInput } from '../lib/parse.js';
 import { conflict, notFound } from '../errors.js';
-import { currentWorkspace, requireProject, requireRun } from '../services/access.js';
+import { currentWorkspace, readableTask, requireProject, requireRun } from '../services/access.js';
+import { NOT_A_CHAT } from '../services/tasks.js';
 import { runSummaryInclude, shapeRun } from '../serializers.js';
 
 const logsQuerySchema = z.object({
@@ -19,7 +20,7 @@ function stepName(definition: unknown, nodeId: string): string {
 
 async function findOwnedRun(app: FastifyInstance, userId: string, runId: string) {
   return app.prisma.agentRun.findFirst({
-    where: { id: runId, project: { workspace: { members: { some: { userId } } } } },
+    where: { id: runId, task: readableTask(userId) },
     include: {
       ...runSummaryInclude,
       task: { select: { id: true, title: true } },
@@ -39,6 +40,7 @@ export async function runRoutes(app: FastifyInstance): Promise<void> {
       where: {
         ...scope,
         parentRunId: null,
+        task: NOT_A_CHAT,
         ...(query.status && query.status !== 'all' ? { status: query.status } : {}),
       },
       orderBy: { createdAt: 'desc' },
@@ -51,7 +53,7 @@ export async function runRoutes(app: FastifyInstance): Promise<void> {
   app.get('/runs/:id', { preHandler: app.authenticate }, async (request) => {
     const { id } = parseInput(idParamSchema, request.params);
     const run = await app.prisma.agentRun.findFirst({
-      where: { id, project: { workspace: { members: { some: { userId: request.user!.id } } } } },
+      where: { id, task: readableTask(request.user!.id) },
       include: {
         task: { select: { id: true, title: true } },
         project: { select: { id: true, name: true } },
@@ -79,13 +81,19 @@ export async function runRoutes(app: FastifyInstance): Promise<void> {
       },
     });
     if (!run) throw notFound('Run');
+    // Somebody who looks at the run does not need the news any more. Approvals stay until they are decided.
+    await app.prisma.notification.updateMany({
+      where: { userId: request.user!.id, readAt: null, href: `/runs/${id}`, kind: { not: 'approval' } },
+      data: { readAt: new Date() },
+    });
     // A workflow can start a team, and a team starts agents.
     const runIds = [id];
     for (let parents = [id]; parents.length > 0; ) {
       parents = (await app.prisma.agentRun.findMany({ where: { parentRunId: { in: parents } }, select: { id: true } })).map((child) => child.id);
       runIds.push(...parents);
     }
-    const { workflowStep, ...rest } = run;
+    // The saved plan holds the messages for the model, which can include earlier parts of a private chat.
+    const { workflowStep, plan: _plan, ...rest } = run;
     const usage = await app.prisma.usageRecord.groupBy({
       by: ['provider', 'model'],
       where: { runId: { in: runIds } },
@@ -104,7 +112,7 @@ export async function runRoutes(app: FastifyInstance): Promise<void> {
   app.get('/runs/:id/files/:fileId', { preHandler: app.authenticate }, async (request, reply) => {
     const { id, fileId } = parseInput(fileParamsSchema, request.params);
     const file = await app.prisma.runFile.findFirst({
-      where: { id: fileId, runId: id, run: { project: { workspace: { members: { some: { userId: request.user!.id } } } } } },
+      where: { id: fileId, runId: id, run: { task: readableTask(request.user!.id) } },
     });
     if (!file) throw notFound('File');
     // Made by a page on the internet, so the browser must never run it.
@@ -120,7 +128,7 @@ export async function runRoutes(app: FastifyInstance): Promise<void> {
     const { id } = parseInput(idParamSchema, request.params);
     const query = parseInput(logsQuerySchema, request.query);
     const run = await app.prisma.agentRun.findFirst({
-      where: { id, project: { workspace: { members: { some: { userId: request.user!.id } } } } },
+      where: { id, task: readableTask(request.user!.id) },
       select: { id: true, status: true },
     });
     if (!run) throw notFound('Run');
@@ -160,6 +168,7 @@ export async function runRoutes(app: FastifyInstance): Promise<void> {
           where: { runId: id, status: 'awaiting_approval' },
           data: { status: 'cancelled', error: 'Run cancelled by user', finishedAt: now },
         }),
+        app.prisma.notification.updateMany({ where: { href: `/runs/${id}`, kind: 'approval', readAt: null }, data: { readAt: now } }),
         app.prisma.agentRun.update({
           where: { id },
           data: { status: 'cancelled', cancelRequested: true, finishedAt: now },

@@ -22,17 +22,22 @@ function Icon({ path }: { path: string }) {
   );
 }
 
+const BELL = 'M6 16V11a6 6 0 1 1 12 0v5l1.5 2h-15L6 16Zm4 5h4';
+
 const NAV_GROUPS: Array<{ label: string; items: NavItem[] }> = [
   {
     label: '',
     items: [
       { href: '/dashboard', label: 'Overview', icon: <Icon path="M4 13h6V4H4v9Zm10 7h6V11h-6v9ZM4 20h6v-4H4v4ZM14 8h6V4h-6v4Z" /> },
+      { href: '/notifications', label: 'Notifications', icon: <Icon path={BELL} /> },
     ],
   },
   {
     label: 'Work',
     items: [
       { href: '/tasks/new', label: 'New task', icon: <Icon path="M12 5v14M5 12h14" /> },
+      { href: '/chat', label: 'Chat', icon: <Icon path="M4 5h16v11H9l-5 4V5Z" /> },
+      { href: '/tasks', label: 'Tasks', icon: <Icon path="M9 6h11M9 12h11M9 18h11M4 6h.01M4 12h.01M4 18h.01" /> },
       { href: '/projects', label: 'Projects', icon: <Icon path="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V7Z" /> },
       { href: '/runs', label: 'Runs', icon: <Icon path="M3 12h4l2.5-7 5 14 2.5-7h4" /> },
       { href: '/approvals', label: 'Approvals', icon: <Icon path="M9 12l2 2 4-4m6 2a9 9 0 1 1-18 0 9 9 0 0 1 18 0Z" /> },
@@ -61,6 +66,7 @@ const NAV_GROUPS: Array<{ label: string; items: NavItem[] }> = [
     label: 'Manage',
     items: [
       { href: '/usage', label: 'Usage', icon: <Icon path="M5 20V10m7 10V4m7 16v-7" /> },
+      { href: '/logs', label: 'Logs', icon: <Icon path="M5 4h14v16H5V4Zm3 5h8M8 13h8M8 17h4" /> },
       { href: '/workspace', label: 'Workspace', icon: <Icon path="M16 20v-1.5a3.5 3.5 0 0 0-3.5-3.5h-5A3.5 3.5 0 0 0 4 18.5V20m6-9a3.5 3.5 0 1 0 0-7 3.5 3.5 0 0 0 0 7Zm10 9v-1.5a3.5 3.5 0 0 0-2.5-3.4M15 4.2a3.5 3.5 0 0 1 0 6.6" /> },
       { href: '/settings', label: 'Settings', icon: <Icon path="M12 15a3 3 0 1 0 0-6 3 3 0 0 0 0 6Zm8-3a8 8 0 0 1-.1 1.2l2 1.5-2 3.4-2.3-.9a8 8 0 0 1-2.1 1.2L15 21h-4l-.5-2.6a8 8 0 0 1-2.1-1.2l-2.3.9-2-3.4 2-1.5A8 8 0 0 1 6 12a8 8 0 0 1 .1-1.2l-2-1.5 2-3.4 2.3.9a8 8 0 0 1 2.1-1.2L11 3h4l.5 2.6a8 8 0 0 1 2.1 1.2l2.3-.9 2 3.4-2 1.5c.1.4.1.8.1 1.2Z" /> },
       { href: '/system', label: 'System status', icon: <Icon path="M4 5h16v6H4V5Zm0 8h16v6H4v-6ZM8 8h.01M8 16h.01" /> },
@@ -70,7 +76,7 @@ const NAV_GROUPS: Array<{ label: string; items: NavItem[] }> = [
 
 function isActive(pathname: string, href: string): boolean {
   if (href === '/runs') return pathname === '/runs' || pathname.startsWith('/runs/');
-  return pathname === href || (['/projects', '/workflows'].includes(href) && pathname.startsWith(`${href}/`));
+  return pathname === href || (['/projects', '/workflows', '/chat'].includes(href) && pathname.startsWith(`${href}/`));
 }
 
 export function AppShell({ children }: { children: ReactNode }) {
@@ -89,6 +95,7 @@ function Shell({ children }: { children: ReactNode }) {
   const [user, setUser] = useState<UserDto | null>(null);
   const [sidebarOpen, setSidebarOpen] = useState(false);
   const [pendingApprovals, setPendingApprovals] = useState(0);
+  const [unread, setUnread] = useState(0);
 
   useEffect(() => {
     if (!getToken()) {
@@ -114,6 +121,11 @@ function Shell({ children }: { children: ReactNode }) {
       api<{ approvals: unknown[] }>('/approvals?status=pending&limit=50')
         .then((response) => {
           if (active) setPendingApprovals(response.approvals.length);
+        })
+        .catch(() => undefined);
+      api<{ unread: number }>('/notifications?limit=1')
+        .then((response) => {
+          if (active) setUnread(response.unread);
         })
         .catch(() => undefined);
     };
@@ -206,6 +218,12 @@ function Shell({ children }: { children: ReactNode }) {
                     <span className="sr-only"> waiting</span>
                   </span>
                 )}
+                {item.href === '/notifications' && unread > 0 && (
+                  <span className="rounded-full bg-ocean-100 px-2 py-0.5 text-xs font-semibold text-ocean-800">
+                    {unread}
+                    <span className="sr-only"> unread</span>
+                  </span>
+                )}
               </Link>
               </li>
             );
@@ -253,12 +271,19 @@ function Shell({ children }: { children: ReactNode }) {
             </span>
             OrchestAI
           </Link>
-          <Link
-            href="/tasks/new"
-            className="rounded-lg bg-ocean-600 px-2.5 py-1.5 text-xs font-medium text-white shadow-sm hover:bg-ocean-700"
-          >
-            New task
-          </Link>
+          <div className="flex items-center gap-2">
+            <Link
+              href="/notifications"
+              aria-label={unread > 0 ? `Notifications, ${unread} unread` : 'Notifications'}
+              className="relative rounded-lg p-2 text-slate-600 hover:bg-slate-100"
+            >
+              <Icon path={BELL} />
+              {unread > 0 && <span className="absolute right-1.5 top-1.5 h-2.5 w-2.5 rounded-full bg-ocean-600 ring-2 ring-white" />}
+            </Link>
+            <Link href="/tasks/new" className="rounded-lg bg-ocean-600 px-2.5 py-1.5 text-xs font-medium text-white shadow-sm hover:bg-ocean-700">
+              New task
+            </Link>
+          </div>
         </header>
 
         <main key={workspace.id} className="mx-auto w-full max-w-7xl flex-1 px-4 py-6 sm:px-6 lg:px-8 lg:py-8">{children}</main>

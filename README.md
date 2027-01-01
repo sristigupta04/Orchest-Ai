@@ -16,6 +16,9 @@ You create a project, give it a task, and an agent run starts. The worker picks 
 - **Automatic routing:** pick models per kind of task, with fallbacks. Each run's log explains the choice.
 - **Usage and budgets:** tokens, reported cost and estimated cost per model and agent, with monthly limits.
 - **Team runs:** a lead agent makes a plan, a person approves it, steps run in parallel, and the lead combines the results.
+- **Workflows:** a visual editor for steps such as agents, models, tools, conditions, approvals and waiting. Start them by hand, on a schedule or with a signed webhook. 12 templates are included.
+- **Chat:** talk to an agent, with tools and approvals inside the chat. Chats are private.
+- **Notifications:** approvals that wait, runs that ended, and schedules or connections that stopped working.
 - **Workspaces:** five roles, invitation links, tool rules and an audit trail.
 - **Skills:** write instructions once and give them to several agents. They use the open `SKILL.md` format. See [examples/skills](examples/skills/check-sources/SKILL.md).
 - **MCP and plugins:** connect MCP servers, Slack, Discord, Notion and Google Workspace. See [docs/INTEGRATIONS.md](docs/INTEGRATIONS.md) for what was tested with real services.

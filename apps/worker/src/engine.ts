@@ -7,6 +7,7 @@ import {
   ProviderError,
   redactSecrets,
   redactValue,
+  TEAM_PLAN_APPROVAL,
   ToolError,
   workflowDefinitionSchema,
   PROVIDER_OUTPUT_TOKEN_CAP,
@@ -23,19 +24,22 @@ import {
 } from '@orchestai/shared';
 import type { AgentRun, ToolExecution, Workflow } from '@prisma/client';
 
-import { credentialsUserId, ModelGateway, type RunWithTaskAndAgent } from './gateway.js';
+import { credentialsUserId, ModelGateway, RunStoppedError, type RunWithTaskAndAgent } from './gateway.js';
 import { agentCanAdjust, ToolGateway, type AllowedCall } from './tool-gateway.js';
 import { SkillLibrary } from './skills.js';
 import { advanceTeamRun } from './team.js';
 import { advanceWorkflow } from './workflow.js';
 import {
+  approvalKey,
   checkIntegrations,
   embedDocument,
   memoriesForRun,
   memoryPrompt,
   nextRunOf,
+  notify,
   parseEncryptionKey,
   startPublished,
+  WORKFLOW_APPROVAL,
   type IntegrationContext,
 } from '@orchestai/shared/node';
 import { createWorkerGitHubAccess, WorkerGitHubTokenError } from './github.js';
@@ -44,6 +48,9 @@ export const DEFAULT_RUN_MAX_STEPS = 20;
 export const DEFAULT_RUN_MAX_TOKENS = 200000;
 /** A crashed worker blocks its run for at most this long. */
 export const RUN_LEASE_MS = 60000;
+/** How much of a chat the model gets again. */
+const MAX_CHAT_TURNS = 20;
+const MAX_CHAT_CHARACTERS = 40000;
 
 export interface RunPlan {
   assistantContent: string;
@@ -231,7 +238,12 @@ export class OrchestrationEngine {
   async processJob(job: RunJobPayload): Promise<JobOutcome> {
     if (job.kind === 'index') return this.indexDocument(job.runId);
     try {
-      return await this.processRun(job);
+      const outcome = await this.processRun(job);
+      if (outcome.status !== 'skipped') {
+        // The run itself is saved. A missing notification must not repeat it.
+        await this.announce(job.runId).catch((error: unknown) => this.logger?.warn('Could not notify', { runId: job.runId, error: String(error) }));
+      }
+      return outcome;
     } finally {
       await this.notifyParent(job.runId);
     }
@@ -283,11 +295,26 @@ export class OrchestrationEngine {
     const started = await startPublished(this.prisma, workflow, 'schedule');
     if ('runId' in started) return this.enqueue({ runId: started.runId, kind: 'start', attempt: 0, reason: 'schedule' });
     await this.prisma.workflow.update({ where: { id: workflow.id }, data: { active: false, nextRunAt: null, triggerError: started.problem } });
+    if (workflow.publishedById) {
+      await notify(
+        this.prisma,
+        { userId: workflow.publishedById },
+        {
+          workspaceId: workflow.workspaceId,
+          kind: 'workflow_off',
+          title: `Schedule turned off: ${workflow.name}`,
+          detail: started.problem,
+          href: `/workflows/${workflow.id}`,
+          key: `workflow-off:${workflow.id}:${now.getTime()}`,
+        },
+      );
+    }
   }
 
   /** Work that no job asks for. Runs every minute. */
   async housekeeping(): Promise<void> {
     await checkIntegrations(this.integrations);
+    await this.announceBrokenConnections();
     await this.prisma.memory.deleteMany({ where: { expiresAt: { lt: new Date() } } });
     // A lost job would leave a document without search by meaning.
     const waiting = await this.prisma.knowledgeDocument.findMany({
@@ -298,6 +325,28 @@ export class OrchestrationEngine {
     for (const { id } of waiting) {
       await this.prisma.knowledgeDocument.updateMany({ where: { id }, data: { updatedAt: new Date() } });
       await this.enqueue({ runId: id, kind: 'index', attempt: 0, reason: 'recovery' });
+    }
+  }
+
+  /** Once a day for each connection that has stopped working. */
+  private async announceBrokenConnections(): Promise<void> {
+    const [servers, plugins] = await Promise.all([
+      this.prisma.mcpServer.findMany({ where: { enabled: true, connectedAt: { not: null }, lastError: { not: null } } }),
+      this.prisma.pluginInstallation.findMany({ where: { lastError: { not: null } } }),
+    ]);
+    const day = new Date().toISOString().slice(0, 10);
+    for (const { id, workspaceId, name, lastError, userId, href } of [
+      ...servers.map((server) => ({ ...server, href: '/mcp' })),
+      ...plugins.map((plugin) => ({ ...plugin, name: plugin.pluginId, userId: null, href: '/integrations' })),
+    ]) {
+      await notify(this.prisma, userId ? { userId } : { permission: 'tools.manage' }, {
+        workspaceId,
+        kind: 'connection',
+        title: `Connection does not work: ${name}`,
+        detail: lastError ?? '',
+        href,
+        key: `connection:${id}:${day}`,
+      });
     }
   }
 
@@ -312,6 +361,39 @@ export class OrchestrationEngine {
         data: { note: redactSecrets(`Search by meaning is not ready yet: ${message}`, this.env).slice(0, 500) },
       });
       return { status: 'failed', reason: message };
+    }
+  }
+
+  /** Tells people what needs them: approvals, and the end of runs they started. */
+  private async announce(runId: string): Promise<void> {
+    const run = await this.prisma.agentRun.findUnique({
+      where: { id: runId },
+      include: {
+        task: { select: { title: true, conversationId: true } },
+        project: { select: { workspaceId: true } },
+        workflowRun: { select: { trigger: true } },
+        approvals: { where: { status: 'pending' }, select: { id: true, toolName: true } },
+      },
+    });
+    if (!run) return;
+    const { task } = run;
+    const common = { workspaceId: run.project.workspaceId, href: `/runs/${run.id}` };
+    for (const approval of run.approvals) {
+      const what = approval.toolName === TEAM_PLAN_APPROVAL ? 'The plan of a team' : approval.toolName === WORKFLOW_APPROVAL ? 'A workflow step' : `The tool ${approval.toolName}`;
+      // In a chat, the person sees the question in the chat.
+      await notify(
+        this.prisma,
+        { permission: 'approvals.decide', except: task.conversationId ? run.createdById : null },
+        { ...common, kind: 'approval', title: `Approval needed: ${task.title}`, detail: `${what} waits for a decision.`, key: approvalKey(approval.id) },
+      );
+    }
+    if (run.parentRunId || task.conversationId || !run.createdById) return;
+    const key = `run:${run.id}:${run.finishedAt?.getTime()}`;
+    if (run.status === 'failed' || (run.status === 'rejected' && ['team', 'workflow'].includes(run.kind))) {
+      await notify(this.prisma, { userId: run.createdById }, { ...common, kind: 'run_failed', title: `${run.status === 'failed' ? 'Failed' : 'Rejected'}: ${task.title}`, detail: run.error ?? '', key });
+    } else if (run.status === 'completed' && !['schedule', 'webhook'].includes(run.workflowRun?.trigger ?? '')) {
+      // Automatic runs would fill the list. They report only problems.
+      await notify(this.prisma, { userId: run.createdById }, { ...common, kind: 'run_completed', title: `Finished: ${task.title}`, key });
     }
   }
 
@@ -548,7 +630,7 @@ export class OrchestrationEngine {
     const savedPlan = this.readPlan(run.plan);
     let messages: LlmMessage[] = savedPlan?.history?.length
       ? savedPlan.history
-      : [{ role: 'user', content: userMessage }];
+      : [...(await this.earlierMessages(run)), { role: 'user', content: userMessage }];
     let pendingPlan: RunPlan | null = savedPlan && savedPlan.toolCalls.length > 0 ? savedPlan : null;
     const toolStep = run.kind === 'tool' ? (run.input as unknown as ToolStepInput) : null;
     if (toolStep) pendingPlan = { ...EMPTY_PLAN, toolCalls: [{ id: TOOL_STEP_CALL, name: toolStep.tool, input: toolStep.args }] };
@@ -1156,6 +1238,7 @@ export class OrchestrationEngine {
     attempt: number,
     error: unknown,
   ): Promise<JobOutcome> {
+    if (error instanceof RunStoppedError) return this.finalizeCancelled(run, error.message);
     if (error instanceof ProviderError) {
       if (error.retryable) {
         if (attempt + 1 < run.maxAttempts) {
@@ -1247,7 +1330,29 @@ export class OrchestrationEngine {
     };
   }
 
+  /** The finished turns of a chat before this one, newest first until the limit is reached. */
+  private async earlierMessages(run: RunWithTaskAndAgent): Promise<LlmMessage[]> {
+    if (!run.task.conversationId) return [];
+    const turns = await this.prisma.task.findMany({
+      where: { conversationId: run.task.conversationId, createdAt: { lt: run.task.createdAt }, status: 'completed' },
+      orderBy: { createdAt: 'desc' },
+      take: MAX_CHAT_TURNS,
+      select: { description: true, runs: { where: { status: 'completed' }, orderBy: { createdAt: 'desc' }, take: 1, select: { output: true } } },
+    });
+    const messages: LlmMessage[] = [];
+    let length = 0;
+    for (const turn of turns) {
+      const answer = (turn.runs[0]?.output as { content?: string } | null)?.content;
+      if (!answer) continue;
+      length += turn.description.length + answer.length;
+      if (length > MAX_CHAT_CHARACTERS) break;
+      messages.unshift({ role: 'user', content: turn.description }, { role: 'assistant', content: answer });
+    }
+    return messages;
+  }
+
   private buildUserMessage(run: RunWithTaskAndAgent): string {
+    if (run.task.conversationId) return run.task.description;
     const input = isRecord(run.input) ? run.input : {};
     const title = typeof input.title === 'string' ? input.title : run.task.title;
     const description = typeof input.description === 'string' ? input.description : run.task.description;

@@ -177,6 +177,10 @@ export interface DashboardStatsDto {
     message: string;
     createdAt: string;
   }>;
+  /** The last 14 days in UTC. */
+  daily: Array<{ day: string; completed: number; failed: number }>;
+  /** First steps that the workspace has done. */
+  setup: { model: boolean; agent: boolean; task: boolean; document: boolean; workflow: boolean };
 }
 
 export interface ServiceStatusDto {

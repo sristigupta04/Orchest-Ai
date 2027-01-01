@@ -15,6 +15,8 @@ import { projectRoutes } from './routes/projects.js';
 import { agentRoutes } from './routes/agents.js';
 import { skillRoutes } from './routes/skills.js';
 import { taskRoutes } from './routes/tasks.js';
+import { chatRoutes } from './routes/chat.js';
+import { activityRoutes } from './routes/activity.js';
 import { runRoutes } from './routes/runs.js';
 import { approvalRoutes } from './routes/approvals.js';
 import { toolRoutes } from './routes/tools.js';
@@ -165,6 +167,8 @@ export async function buildApp(options: BuildAppOptions): Promise<FastifyInstanc
   await app.register(agentRoutes);
   await app.register(skillRoutes);
   await app.register(taskRoutes);
+  await app.register(chatRoutes);
+  await app.register(activityRoutes);
   await app.register(runRoutes);
   await app.register(approvalRoutes);
   await app.register(toolRoutes);

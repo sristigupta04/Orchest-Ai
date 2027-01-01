@@ -274,7 +274,7 @@ export class ToolGateway {
           FROM "AgentRun" r JOIN "Task" t ON t."id" = r."taskId",
                LATERAL to_tsvector('english', t."title" || ' ' || coalesce(r."output"->>'content', '')) AS document,
                LATERAL (SELECT replace(plainto_tsquery('english', ${query})::text, '&', '|')::tsquery AS q) AS search
-          WHERE r."projectId" = ${run.projectId} AND r."status" = 'completed' AND r."parentRunId" IS NULL AND r."id" <> ${run.id}
+          WHERE r."projectId" = ${run.projectId} AND r."status" = 'completed' AND r."parentRunId" IS NULL AND t."conversationId" IS NULL AND r."id" <> ${run.id}
             AND r."output"->>'content' IS NOT NULL AND document @@ search.q
           ORDER BY ts_rank_cd(document, search.q) DESC, r."finishedAt" DESC LIMIT 5`;
         return rows.map((row) => ({ ...row, finishedAt: row.finishedAt.toISOString() }));

@@ -142,11 +142,13 @@ Returns counts and recent activity for the workspace:
   "runningTasks": 1, "completedTasks": 1, "failedTasks": 1,
   "awaitingApprovalRuns": 1, "pendingApprovals": 1,
   "recentRuns": [ /* up to 8 run summaries */ ],
-  "recentActivity": [ { "id": "...", "runId": "...", "level": "info", "message": "...", "createdAt": "..." } ]
+  "recentActivity": [ { "id": "...", "runId": "...", "level": "info", "message": "...", "createdAt": "..." } ],
+  "daily": [ { "day": "2027-01-01", "completed": 3, "failed": 1 } ],
+  "setup": { "model": true, "agent": false, "task": true, "document": false, "workflow": false }
 }
 ```
 
-`runningTasks` counts tasks in `queued`, `running` or `awaiting_approval`.
+`daily` has the last 14 days in UTC. `setup` shows which first steps the workspace has done. Chats are not counted. `runningTasks` counts tasks in `queued`, `running` or `awaiting_approval`.
 
 ## Projects
 
@@ -211,8 +213,11 @@ Body:
 Creates a `Task` and a queued `AgentRun`, writes a log entry and publishes `{ runId, kind: "start", attempt: 0 }`.
 Returns `201 { task, run }`. If the queue is unavailable: `503 QUEUE_UNAVAILABLE` and the task/run are marked `failed`.
 
-### `GET /tasks?projectId=&limit=`
-List tasks for the user's projects with `projectName`, `agentName`, `latestRun`.
+### `GET /tasks?projectId=&status=&q=&limit=`
+List tasks with `projectName`, `agentName`, `latestRun`. `q` searches the title and the instructions.
+
+### `POST /tasks/:id/runs`
+Runs a finished task again with the same input. Needs the member role. Returns `201 { run }`. `409 TASK_ACTIVE` while it is still running, `409 TASK_OF_WORKFLOW` for runs of workflows.
 
 ### `GET /tasks/:id`
 `{ task }` with `projectName`, `agentName`, `runs` array.
@@ -307,6 +312,52 @@ Runs one plugin or MCP tool now. Body: `{ "input": {...} }`. Write tools need th
 | `POST /plugins/:id/check` | Admin | Checks the connection now |
 | `POST /plugins/:id/sign-in` | Admin | Returns `{ authorizationUrl }` |
 | `POST /integrations/callback` | The person who started the sign-in | `{ state, code }` |
+
+## Workflows
+
+| Method | Path | Needs | Notes |
+| --- | --- | --- | --- |
+| `GET` | `/workflow-templates` | signed in | The 12 templates |
+| `GET`, `POST` | `/workflows` | viewer, member | `POST` takes `{ projectId, name, templateId? }` |
+| `GET`, `PATCH`, `DELETE` | `/workflows/:id` | viewer, member | `PATCH` needs the last `revision`. `409 WORKFLOW_CHANGED` when someone else saved first |
+| `POST` | `/workflows/:id/duplicate` | member | |
+| `POST` | `/workflows/:id/publish` | member | `{ revision }`. `WORKFLOW_INCOMPLETE` lists what is missing |
+| `GET` | `/workflows/:id/versions/:version` | viewer | |
+| `POST` | `/workflows/:id/versions/:version/restore` | member | Copies the version into the draft |
+| `PUT` | `/workflows/:id/active` | member | `{ active }` turns the schedule or webhook on or off |
+| `GET`, `POST` | `/workflows/:id/runs` | viewer, member | `POST` takes `{ input, draft? }`. `draft: true` tests the draft |
+| `POST` | `/runs/:id/retry` | member | Continues a failed workflow run at the steps that failed |
+| `POST` | `/workflows/:id/webhook-secret` | member | Makes a new secret and shows it once |
+| `GET`, `POST`, `DELETE` | `/api-keys`, `/api-keys/:id` | viewer, admin | Keys for the "API" step. The value is never returned |
+
+### `POST /hooks/workflows/:id`
+Starts a published workflow without signing in. The JSON body has the fields of the first step. Send two headers:
+
+- `x-orchestai-timestamp`: the time in seconds, at most 5 minutes off.
+- `x-orchestai-signature`: `sha256=` and the HMAC-SHA256 of `<timestamp>.<body>` with the secret, in hex.
+
+Returns `202 { runId }`. The same signature again returns `200` with the first run and `duplicate: true`. Limit: 60 per minute for each address.
+
+## Chat
+
+A chat belongs to one person. For everybody else it does not exist (`404`).
+
+| Method | Path | Notes |
+| --- | --- | --- |
+| `GET` | `/conversations` | Your newest 100 chats in this workspace |
+| `POST` | `/conversations` | `{ agentId, message, projectId? }` returns `{ conversation, runId }` |
+| `GET` | `/conversations/:id` | The newest 100 messages. Each has its run with status, answer, tools, files and open approvals |
+| `POST` | `/conversations/:id/messages` | `{ message }`. `409 CHAT_BUSY` while the agent answers. Stop it with `POST /runs/:id/cancel` |
+| `PATCH` | `/conversations/:id` | `{ title?, agentId? }` |
+| `DELETE` | `/conversations/:id` | Also deletes its runs, files and logs |
+
+## Notifications and logs
+
+| Method | Path | Notes |
+| --- | --- | --- |
+| `GET` | `/notifications?limit=` | `{ unread, notifications }` from all your workspaces |
+| `POST` | `/notifications/read` | `{ ids? }`. Without ids, all of them |
+| `GET` | `/logs?level=&q=&projectId=&before=&limit=` | The log of all runs in the workspace, newest first. `before` is the id of the last entry you have |
 
 ## Memory and knowledge
 

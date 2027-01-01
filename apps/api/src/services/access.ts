@@ -1,6 +1,6 @@
 import type { FastifyInstance, FastifyRequest } from 'fastify';
 import type { Prisma, PrismaClient } from '@prisma/client';
-import { roleHasPermission, type WorkspacePermission, type WorkspaceRoleName } from '@orchestai/shared';
+import { roleHasPermission, WORKSPACE_ROLES, type WorkspacePermission, type WorkspaceRoleName } from '@orchestai/shared';
 import { forbidden, notFound } from '../errors.js';
 import type { SessionUser } from '../auth/token.js';
 
@@ -72,7 +72,7 @@ export async function requireProject(
 ) {
   const project = await app.prisma.project.findUnique({
     where: { id: projectId },
-    include: { _count: { select: { tasks: true, runs: { where: { parentRunId: null } } } } },
+    include: { _count: { select: { tasks: { where: { conversationId: null } }, runs: { where: { parentRunId: null, task: { conversationId: null } } } } } },
   });
   if (!project) throw notFound('Project');
   await requireWorkspace(app, userId, project.workspaceId, permission, 'Project');
@@ -87,13 +87,26 @@ export async function requireRun(
   permission: WorkspacePermission = 'workspace.read',
   resource = 'Run',
 ) {
-  const run = await app.prisma.agentRun.findUnique({
-    where: { id: runId },
+  const run = await app.prisma.agentRun.findFirst({
+    where: { id: runId, task: readableTask(userId) },
     include: { project: { select: { workspaceId: true } } },
   });
   if (!run) throw notFound(resource);
   await requireWorkspace(app, userId, run.project.workspaceId, permission, resource);
   return run;
+}
+
+/** Tasks of workspaces that the person is in. A chat is private, but people who decide approvals can open its runs. */
+export function readableTask(userId: string): Prisma.TaskWhereInput {
+  const roles = WORKSPACE_ROLES.filter((role) => roleHasPermission(role, 'approvals.decide'));
+  return {
+    project: { workspace: { members: { some: { userId } } } },
+    OR: [
+      { conversationId: null },
+      { conversation: { userId } },
+      { project: { workspace: { members: { some: { userId, role: { in: roles } } } } }, runs: { some: { approvals: { some: {} } } } },
+    ],
+  };
 }
 
 /** Agents a workspace can use: its own plus the built-in ones. */

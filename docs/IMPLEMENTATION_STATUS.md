@@ -18,8 +18,8 @@ Last checked: 2027-01-01. States: **Done** (built and tested), **Partial**, **Mi
 | 10 | Plugins | Needs live check | Slack, Discord, Notion and Google Workspace are built. No accounts were available. See [INTEGRATIONS.md](INTEGRATIONS.md) |
 | 11 | Browser and search | Done | Live: page reader, browser and screenshot on developers.cloudflare.com. Forms are tested on a local site only |
 | 12 | Memory and knowledge | Done | Live: four real documents, search by words and meaning with Cloudflare, and an agent run that cited them |
-| 13 | Visual workflow engine | Missing | The team plan view is read-only. It is not a workflow editor |
-| 14 | Product screens | Partial | Every built feature has a screen. Templates, notifications and reports do not exist |
+| 13 | Visual workflow engine | Done | Live: four templates, a schedule and a signed webhook. See below |
+| 14 | Product screens | Done | Chat, tasks, logs, notifications and the overview were added. Every built feature has a screen |
 | 15 | Observability | Partial | Usage page, audit trail and run logs. No traces or alerts |
 | 16 | Production readiness | Partial | No load test, deployment guide, backups or CI |
 
@@ -46,6 +46,10 @@ Last checked: 2027-01-01. States: **Done** (built and tested), **Partial**, **Mi
 | Website rules | `/workspaces/:id/web-access` | Tools | `shared/src/tools/web-access.ts` |
 | Memory | `/memories` | Memory, Agents | `shared/src/knowledge.ts`, `api/src/routes/knowledge.ts` |
 | Knowledge: documents, search, citations | `/knowledge/documents`, `/knowledge/search` | Knowledge | `shared/src/knowledge.ts`, `shared/src/tools/workspace-data.ts` |
+| Workflows: editor, versions, schedules, webhooks, retry | `/workflows`, `/hooks/workflows/:id`, `/api-keys` | Workflows, Integrations | `shared/src/workflow.ts`, `worker/src/workflow.ts`, `routes/workflows.ts` |
+| Chat | `/conversations` | Chat | `routes/chat.ts`, `components/Chat.tsx` |
+| Notifications | `/notifications` | Notifications | `shared/src/notifications.ts`, `routes/activity.ts` |
+| Task list, run again, workspace log | `/tasks`, `/tasks/:id/runs`, `/logs` | Tasks, Logs | `services/tasks.ts`, `routes/activity.ts` |
 | GitHub connection screens | `/github/*` | Settings, `/github/setup` | `components/GitHubConnection.tsx` |
 
 ## Database migrations
@@ -58,14 +62,16 @@ Last checked: 2027-01-01. States: **Done** (built and tested), **Partial**, **Mi
 - `20270106090000_mcp_and_plugins`: only adds tables.
 - `20270107090000_web_access_and_run_files`: adds one table and two columns.
 - `20270108090000_memory_and_knowledge`: adds three tables, one column and a full-text index. Three columns of `UsageRecord` may now be empty.
+- `20270109090000_workflows`: adds tables for workflows and API keys.
+- `20270110090000_chat_and_notifications`: adds two tables and one column.
 
 ## Test evidence
 
 | Suite | Tests | Uses |
 | --- | --- | --- |
-| Shared | 94 | No infrastructure |
-| API | 69 | Real PostgreSQL, fake job queue |
-| Worker | 52 | Real PostgreSQL and RabbitMQ, fake network replies |
+| Shared | 106 | No infrastructure |
+| API | 84 | Real PostgreSQL, fake job queue |
+| Worker | 63 | Real PostgreSQL and RabbitMQ, fake network replies |
 
 A browser run on the real local stack (web, API, worker, PostgreSQL, RabbitMQ) covered: sign in, team creation, AI connection, routing with a failing first model, team plan, invitation of a second person, approval by that person, completion, usage and audit trail. The AI in that run was the mock provider and a local stand-in server. The script is not part of the repository.
 
@@ -95,6 +101,19 @@ This is one try per task, with several running at the same time, so the times ar
 The three runs that loaded the skill are the three that named them. An unrelated task (a haiku) did not load it. This is a small sample with one model.
 
 **Knowledge: verified on 2027-01-01** with two Cloudflare documentation pages and two files of this project. Three questions found the right passage first, also when they used other words than the document. A question with no answer in the documents returned nothing. Searches took 140 to 220 ms. An agent answered two price and limit questions from the stored pages, named the documents, and suggested one note.
+
+**Workflows: verified on 2027-01-01** with Cloudflare and Tavily:
+
+| Template | Time | Result |
+| --- | --- | --- |
+| Invoice check | 6 s and one approval | Read the fields and followed the right branch |
+| Research brief | 49 s and two approved searches | One source was a preview copy of the original site, one was a third-party blog |
+| Support reply | 21 s | Had no stored facts, said so, and asked a person |
+| Meeting notes | 14 s | Two steps ran next to each other. It suggested one note |
+
+A schedule started by itself. A signed webhook got 202, the same one again 200 with the same run, and a wrong signature 401. The other eight templates are only checked for completeness, not run with a real model.
+
+**Chat: verified on 2027-01-01** in the browser with Cloudflare and Tavily. Three answers took 2 to 17 seconds. The agent remembered a name from the first message, and it asked for approval before it searched. Stopping ended a long answer.
 
 Not verified, because each needs a credential that is not available:
 
