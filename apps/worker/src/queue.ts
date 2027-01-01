@@ -51,6 +51,7 @@ export class RunQueueConsumer {
   private closing = false;
   private consumerTag: string | null = null;
   private sweepTimer: NodeJS.Timeout | undefined;
+  private tickTimer: NodeJS.Timeout | undefined;
 
   constructor(private readonly options: RunQueueConsumerOptions) {
     this.topology = options.topology ?? defaultQueueTopology();
@@ -107,9 +108,15 @@ export class RunQueueConsumer {
       );
     };
     this.consumerTag = consumeResult.consumerTag;
+    clearInterval(this.tickTimer);
+    this.tickTimer = setInterval(() => {
+      this.options.engine.tick().catch((error: unknown) => {
+        this.options.logger.warn('Checking schedules failed', { error: String(error) });
+      });
+    }, 5000);
     clearInterval(this.sweepTimer);
     this.sweepTimer = setInterval(() => {
-      this.options.engine.wakeQuietTeamRuns().catch((error: unknown) => {
+      this.options.engine.wakeQuietRuns().catch((error: unknown) => {
         this.options.logger.warn('Recovery sweep failed', { error: String(error) });
       });
       this.options.engine.housekeeping().catch((error: unknown) => {
@@ -121,6 +128,7 @@ export class RunQueueConsumer {
   async close(): Promise<void> {
     this.closing = true;
     clearInterval(this.sweepTimer);
+    clearInterval(this.tickTimer);
     try {
       if (this.channel && this.consumerTag) {
         await this.channel.cancel(this.consumerTag).catch(() => undefined);

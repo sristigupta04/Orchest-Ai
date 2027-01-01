@@ -1,11 +1,13 @@
 import type { FastifyInstance } from 'fastify';
 import { approvalDecisionSchema, approvalListQuerySchema, idParamSchema, TEAM_PLAN_APPROVAL } from '@orchestai/shared';
+import { WORKFLOW_APPROVAL } from '@orchestai/shared/node';
 import { parseInput } from '../lib/parse.js';
 import { conflict, notFound, serviceUnavailable } from '../errors.js';
 import { currentWorkspace, requireRun, taskOfMainRun } from '../services/access.js';
 import { approvalRunInclude, shapeApproval } from '../serializers.js';
 
-const describeAction = (name: string) => (name === TEAM_PLAN_APPROVAL ? 'Team plan' : `Tool "${name}"`);
+const describeAction = (name: string) =>
+  name === TEAM_PLAN_APPROVAL ? 'Team plan' : name === WORKFLOW_APPROVAL ? 'Workflow step' : `Tool "${name}"`;
 
 export async function approvalRoutes(app: FastifyInstance): Promise<void> {
   app.get('/approvals', { preHandler: app.authenticate }, async (request) => {
@@ -157,7 +159,7 @@ export async function approvalRoutes(app: FastifyInstance): Promise<void> {
         where: { id: approval.runId },
         data: {
           status: 'rejected',
-          error: `${describeAction(approval.toolName)} was rejected by ${request.user!.email}. It was not executed.`,
+          error: `${describeAction(approval.toolName)} was rejected by ${request.user!.email}. ${approval.toolName === WORKFLOW_APPROVAL ? body.note : 'It was not executed.'}`.trim(),
           finishedAt: now,
         },
       });

@@ -7,3 +7,4 @@ export * from './mcp.js';
 export * from './plugins/index.js';
 export * from './integrations.js';
 export * from './knowledge.js';
+export * from './workflow-runs.js';

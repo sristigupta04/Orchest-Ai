@@ -9,6 +9,7 @@ import type { ApprovalDto, RunDetail } from '@/lib/types';
 import {
   Button,
   Card,
+  cx,
   CardHeader,
   ConfirmDialog,
   ErrorBanner,
@@ -23,6 +24,7 @@ import { RunFiles } from '@/components/RunFiles';
 import { TeamPlan } from '@/components/TeamPlan';
 import { useWorkspace } from '@/components/workspace';
 import { StatusBadge } from '@/components/StatusBadge';
+import { WorkflowRun } from '@/components/workflow/WorkflowRun';
 
 const ACTIVE_STATUSES = ['queued', 'running', 'awaiting_approval'];
 
@@ -136,12 +138,12 @@ export default function RunDetailPage() {
           href={run.parentRun ? `/runs/${run.parentRun.id}` : '/runs'}
           className="text-sm font-medium text-ocean-700 hover:text-ocean-800"
         >
-          ← {run.parentRun ? `Team run: ${run.parentRun.task.title}` : 'Agent runs'}
+          ← {run.parentRun ? `${run.workflowStepName ? 'Workflow run' : 'Team run'}: ${run.parentRun.task.title}` : 'Agent runs'}
         </Link>
       </div>
 
       <PageHeader
-        title={run.planStep?.title ?? run.taskTitle ?? 'Agent run'}
+        title={run.planStep?.title ?? run.workflowStepName ?? run.taskTitle ?? 'Agent run'}
         description={`Run ${run.id} · project ${run.projectName ?? '—'}`}
         actions={
           <>
@@ -182,6 +184,8 @@ export default function RunDetailPage() {
 
       {run.teamPlan && <TeamPlan objective={run.teamPlan.objective} steps={run.teamPlan.steps} />}
 
+      {run.workflowRun && <WorkflowRun run={run} workflowRun={run.workflowRun} onChanged={() => load(true)} />}
+
       <div className="grid grid-cols-1 gap-6 xl:grid-cols-3">
         <Card className="xl:col-span-2">
           <CardHeader title="Output" description="Final result of the run." />
@@ -217,6 +221,7 @@ export default function RunDetailPage() {
                 ) : (
                   <p className="text-sm text-slate-500">The run completed without text output.</p>
                 )}
+                {run.output?.provider && (
                 <dl className="grid grid-cols-2 gap-3 text-xs">
                   <div>
                     <dt className="text-slate-500">Provider</dt>
@@ -227,6 +232,7 @@ export default function RunDetailPage() {
                     <dd className="mt-0.5 break-all font-medium text-slate-800">{run.output?.model ?? '—'}</dd>
                   </div>
                 </dl>
+                )}
                 {run.output?.toolCalls && run.output.toolCalls.length > 0 && (
                   <div>
                     <p className="text-xs uppercase tracking-wide text-slate-500">Tool calls</p>
@@ -290,7 +296,7 @@ export default function RunDetailPage() {
             <div>
               <dt className="text-xs uppercase tracking-wide text-slate-500">Agent</dt>
               <dd className="mt-1 text-sm text-slate-800">{run.agentName ?? run.agent?.name ?? '—'}</dd>
-              {run.agent && (
+              {run.agent && !run.workflowRun && (
                 <dd className="text-xs text-slate-500">
                   {run.agent.provider} / {run.agent.model}
                 </dd>
@@ -328,7 +334,9 @@ export default function RunDetailPage() {
         </Card>
       </div>
 
-      <Card className="mt-6">
+      {/* A workflow shows approvals and tools at its steps. */}
+      {!run.workflowRun && (
+        <Card className="mt-6">
         <CardHeader
           title="Approval history"
           description="Requests that need human permission."
@@ -378,9 +386,10 @@ export default function RunDetailPage() {
           </ul>
         )}
       </Card>
+      )}
 
-      <div className="mt-6 grid grid-cols-1 gap-6 xl:grid-cols-2">
-        <Card>
+      <div className={cx('mt-6 grid grid-cols-1 gap-6', !run.workflowRun && 'xl:grid-cols-2')}>
+        {!run.workflowRun && (<Card>
           <CardHeader title="Tool invocations" description="Records of requested and executed tools." />
           {run.toolExecutions.length === 0 ? (
             <p className="px-5 py-6 text-sm text-slate-500">No tool invocations for this run.</p>
@@ -419,7 +428,7 @@ export default function RunDetailPage() {
               ))}
             </ul>
           )}
-        </Card>
+        </Card>)}
 
         {(run.files?.length ?? 0) > 0 && <RunFiles runId={run.id} files={run.files!} />}
 

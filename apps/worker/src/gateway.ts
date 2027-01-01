@@ -99,7 +99,7 @@ export class ModelGateway {
     const candidates = routeCandidates({
       agent: { provider: run.agent.provider, model: run.agent.model, fallbacks: readFallbacks(run.agent.fallbacks) },
       routes: routes.map((route) => ({ ...route, provider: route.provider as ProviderName })),
-      taskClass: classifyTask(`${run.task.title}\n${run.task.description}`),
+      taskClass: classifyTask(run.workflowId ? JSON.stringify(run.input) : `${run.task.title}\n${run.task.description}`),
     });
     if (candidates.length === 0 && activeRuntimeProvider(this.deps.env) === 'cloudflare') {
       return [{ provider: 'cloudflare' as const, model: cloudflareEnv(this.deps.env).model, reason: 'default model of this installation' }];
@@ -208,6 +208,7 @@ export class ModelGateway {
         projectId: run.projectId,
         agentId: run.agentId,
         runId: run.id,
+        workflowId: run.workflowId,
         provider: choice.provider,
         model: choice.model,
         purpose,

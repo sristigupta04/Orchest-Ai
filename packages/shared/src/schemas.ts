@@ -61,7 +61,8 @@ export const updateProjectSchema = z
   .refine((value) => Object.keys(value).length > 0, { message: 'Provide at least one field to update' });
 
 export const providerNameSchema = z.enum(PROVIDER_NAMES);
-const agentProviderSchema = z.enum([...PROVIDER_NAMES, AUTO_PROVIDER]);
+export const AGENT_PROVIDERS = [...PROVIDER_NAMES, AUTO_PROVIDER] as const;
+const agentProviderSchema = z.enum(AGENT_PROVIDERS);
 const modelNameSchema = z.string().trim().min(1, 'Model is required').max(120);
 export const modelChoiceSchema = z.object({ provider: providerNameSchema, model: modelNameSchema });
 

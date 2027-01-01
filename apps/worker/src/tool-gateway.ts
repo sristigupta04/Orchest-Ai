@@ -14,7 +14,7 @@ import {
   type WebAccess,
   type WorkspaceData,
 } from '@orchestai/shared';
-import { integrationTools, searchKnowledge, type IntegrationContext } from '@orchestai/shared/node';
+import { decryptSecret, integrationTools, searchKnowledge, type IntegrationContext } from '@orchestai/shared/node';
 import { credentialsUserId, type RunWithTaskAndAgent } from './gateway.js';
 
 const RATE_WINDOW_MS = 60 * 60 * 1000;
@@ -25,6 +25,7 @@ const MAX_FILE_BYTES = 5_000_000;
 const AGENT_CAN_ADJUST = new Set([
   'TOOL_INVALID_INPUT',
   'TOOL_RATE_LIMITED',
+  'HTTP_FAILED',
   'PAGE_UNREADABLE',
   'PAGE_NOT_ALLOWED',
   'PAGE_NOT_SENT',
@@ -96,7 +97,9 @@ export class ToolGateway {
     ]);
 
     const tool = await this.find(run, toolName);
-    if (!tool || !agent?.tools.includes(toolName)) {
+    // The engine writes the input of a tool step from the saved workflow. It names the only tool of that run.
+    const allowed = run.kind === 'tool' ? [(run.input as { tool?: string }).tool] : (agent?.tools ?? []);
+    if (!tool || !allowed.includes(toolName)) {
       throw new ToolError('TOOL_NOT_ALLOWED', `Tool "${toolName}" is not available to agent "${run.agent.name}".`);
     }
     const rules = await this.rules(tool, run);
@@ -259,6 +262,11 @@ export class ToolGateway {
           data: { workspaceId, ...scope, content, status: 'proposed', sourceRunId: run.id, createdByEmail: user?.email ?? 'deleted user' },
         });
         return 'proposed';
+      },
+      apiKey: async (name) => {
+        const key = await prisma.apiKey.findUnique({ where: { workspaceId_name: { workspaceId, name } } });
+        if (!key || !integrations.key) return null;
+        return { host: key.host, header: key.header, value: decryptSecret(key.valueCiphertext, integrations.key) };
       },
       searchResults: async (query) => {
         const rows = await prisma.$queryRaw<Array<{ runId: string; title: string; finishedAt: Date; text: string }>>`

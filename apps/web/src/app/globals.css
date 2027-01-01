@@ -19,3 +19,9 @@
     scrollbar-width: thin;
   }
 }
+
+/* The link of the canvas library needs a target of at least 24 pixels. */
+.react-flow__attribution a {
+  display: inline-block;
+  padding: 6px 4px;
+}

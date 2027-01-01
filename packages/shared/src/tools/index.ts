@@ -4,13 +4,14 @@ import { githubListFilesTool, githubReadFileTool } from './github.js';
 import { webSearchTool } from './web-search.js';
 import { readWebPageTool } from './web-page.js';
 import { rememberTool, searchKnowledgeTool, searchPastResultsTool } from './workspace-data.js';
+import { httpGetTool, httpSendTool } from './http.js';
 import { browserReadTool, browserSubmitFormTool } from './browser.js';
 
 export * from './types.js';
 export * from './rules.js';
 export * from './web-access.js';
 export type { WorkspaceData } from './workspace-data.js';
-export { rememberTool, searchKnowledgeTool, searchPastResultsTool, readWebPageTool, browserReadTool, browserSubmitFormTool };
+export { httpGetTool, httpSendTool, rememberTool, searchKnowledgeTool, searchPastResultsTool, readWebPageTool, browserReadTool, browserSubmitFormTool };
 export {
   webSearchTool,
   webSearchInputSchema,
@@ -80,6 +81,8 @@ export const defaultToolRegistry = new ToolRegistry([
   readWebPageTool,
   browserReadTool,
   browserSubmitFormTool,
+  httpGetTool,
+  httpSendTool,
   searchKnowledgeTool,
   searchPastResultsTool,
   rememberTool,

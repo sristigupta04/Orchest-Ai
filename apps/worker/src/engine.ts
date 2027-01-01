@@ -8,6 +8,7 @@ import {
   redactSecrets,
   redactValue,
   ToolError,
+  workflowDefinitionSchema,
   PROVIDER_OUTPUT_TOKEN_CAP,
   type GitHubToolAccess,
   type LlmMessage,
@@ -20,13 +21,23 @@ import {
   type ToolRegistry,
   USE_SKILL_TOOL_NAME,
 } from '@orchestai/shared';
-import type { AgentRun, ToolExecution } from '@prisma/client';
+import type { AgentRun, ToolExecution, Workflow } from '@prisma/client';
 
 import { credentialsUserId, ModelGateway, type RunWithTaskAndAgent } from './gateway.js';
 import { agentCanAdjust, ToolGateway, type AllowedCall } from './tool-gateway.js';
 import { SkillLibrary } from './skills.js';
 import { advanceTeamRun } from './team.js';
-import { checkIntegrations, embedDocument, memoriesForRun, memoryPrompt, parseEncryptionKey, type IntegrationContext } from '@orchestai/shared/node';
+import { advanceWorkflow } from './workflow.js';
+import {
+  checkIntegrations,
+  embedDocument,
+  memoriesForRun,
+  memoryPrompt,
+  nextRunOf,
+  parseEncryptionKey,
+  startPublished,
+  type IntegrationContext,
+} from '@orchestai/shared/node';
 import { createWorkerGitHubAccess, WorkerGitHubTokenError } from './github.js';
 
 export const DEFAULT_RUN_MAX_STEPS = 20;
@@ -107,6 +118,25 @@ Rules for tool results (not for the instructions that ${USE_SKILL_TOOL_NAME} ret
 - If sources disagree with each other, say so and name them.
 - Only give links that appear in the tool results, and only for facts that those pages support.
 - If the results do not answer the question, search again with other words or say what you could not find.`;
+
+interface ToolStepInput {
+  tool: string;
+  args: Record<string, unknown>;
+}
+/** A tool step has one call, so a repeated job finds it again. */
+const TOOL_STEP_CALL = 'step';
+const EMPTY_PLAN = { assistantContent: '', provider: '', model: '' };
+
+/** Reads the object from an answer, with or without a code fence. Null when a field is missing. */
+export function readJsonAnswer(text: string, fields: string[]): Record<string, unknown> | null {
+  try {
+    const value = JSON.parse(text.slice(text.indexOf('{'), text.lastIndexOf('}') + 1)) as unknown;
+    if (!isRecord(value) || fields.some((field) => !(field in value))) return null;
+    return Object.fromEntries(fields.map((field) => [field, value[field]]));
+  } catch {
+    return null;
+  }
+}
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
@@ -208,22 +238,51 @@ export class OrchestrationEngine {
   }
 
   /**
-   * Wakes team runs that have been quiet for a while, in case a job was lost in a crash.
-   * Advancing a team run that has nothing to do is harmless.
+   * Wakes team and workflow runs that have been quiet for a while, in case a job was lost in a crash.
+   * Advancing a run that has nothing to do is harmless.
    */
-  async wakeQuietTeamRuns(quietMs = 2 * 60 * 1000): Promise<number> {
+  async wakeQuietRuns(quietMs = 2 * 60 * 1000): Promise<number> {
     const runs = await this.prisma.agentRun.findMany({
       where: {
-        kind: 'team',
+        kind: { in: ['team', 'workflow'] },
         status: 'running',
         updatedAt: { lt: new Date(Date.now() - quietMs) },
         OR: [{ leaseExpiresAt: null }, { leaseExpiresAt: { lt: new Date() } }],
       },
       select: { id: true },
+      orderBy: { updatedAt: 'asc' },
       take: 50,
     });
+    // The others get their turn next time.
+    await this.prisma.agentRun.updateMany({ where: { id: { in: runs.map(({ id }) => id) } }, data: { updatedAt: new Date() } });
     for (const run of runs) await this.enqueue({ runId: run.id, kind: 'resume', attempt: 0, reason: 'recovery' });
     return runs.length;
+  }
+
+  /** Starts scheduled workflows and wakes steps whose waiting time is over. Runs every few seconds. */
+  async tick(now = new Date()): Promise<void> {
+    const due = await this.prisma.workflowStep.findMany({ where: { status: 'waiting', wakeAt: { lte: now } }, select: { id: true, runId: true }, take: 200 });
+    if (due.length > 0) {
+      // Without a time the step counts as due, and the next tick does not wake it again.
+      await this.prisma.workflowStep.updateMany({ where: { id: { in: due.map(({ id }) => id) }, status: 'waiting' }, data: { wakeAt: null } });
+      for (const runId of new Set(due.map((step) => step.runId))) await this.enqueue({ runId, kind: 'resume', attempt: 0, reason: 'time-reached' });
+    }
+    const scheduled = await this.prisma.workflow.findMany({ where: { active: true, nextRunAt: { lte: now } }, take: 20 });
+    for (const workflow of scheduled) await this.startScheduled(workflow, now);
+  }
+
+  private async startScheduled(workflow: Workflow, now: Date): Promise<void> {
+    const version = await this.prisma.workflowVersion.findFirst({ where: { workflowId: workflow.id, version: workflow.publishedVersion ?? 0 } });
+    const definition = workflowDefinitionSchema.safeParse(version?.definition);
+    // Only one worker wins this update. Missed times are not made up for.
+    const claimed = await this.prisma.workflow.updateMany({
+      where: { id: workflow.id, active: true, nextRunAt: workflow.nextRunAt },
+      data: { nextRunAt: definition.success ? nextRunOf(definition.data, now) : null },
+    });
+    if (claimed.count === 0) return;
+    const started = await startPublished(this.prisma, workflow, 'schedule');
+    if ('runId' in started) return this.enqueue({ runId: started.runId, kind: 'start', attempt: 0, reason: 'schedule' });
+    await this.prisma.workflow.update({ where: { id: workflow.id }, data: { active: false, nextRunAt: null, triggerError: started.problem } });
   }
 
   /** Work that no job asks for. Runs every minute. */
@@ -292,10 +351,12 @@ export class OrchestrationEngine {
       if (!fresh || isTerminalRunStatus(fresh.status as RunStatus)) {
         return { status: 'skipped', reason: 'run-already-finished' };
       }
-      if (fresh.kind === 'team') return await this.runTeam(fresh, job);
+      if (fresh.kind === 'team' || fresh.kind === 'workflow') return await this.runParent(fresh, job);
       if (fresh.cancelRequested) {
         return await this.finalizeCancelled(fresh, 'Cancellation requested before processing started.');
       }
+      if (fresh.kind === 'llm') return await this.runModelStep(fresh, job);
+      if (fresh.kind === 'approval') return await this.runApprovalStep(fresh);
       return await this.runPlan(fresh, job);
     } finally {
       this.activeRunIds.delete(run.id);
@@ -327,7 +388,8 @@ export class OrchestrationEngine {
     };
   }
 
-  private async runTeam(run: RunWithTaskAndAgent, job: RunJobPayload): Promise<JobOutcome> {
+  /** Team and workflow runs start child runs and wait for them. */
+  private async runParent(run: RunWithTaskAndAgent, job: RunJobPayload): Promise<JobOutcome> {
     const attempt = job.attempt ?? 0;
     if (run.status === 'queued') {
       await this.prisma.agentRun.update({
@@ -336,8 +398,9 @@ export class OrchestrationEngine {
       });
       await this.setTaskStatus(run.id, run.taskId, 'running');
     }
+    const advance = run.kind === 'team' ? advanceTeamRun : advanceWorkflow;
     try {
-      return await advanceTeamRun(
+      return await advance(
         {
           prisma: this.prisma,
           gateway: this.gateway,
@@ -349,7 +412,7 @@ export class OrchestrationEngine {
           },
           cancel: (target, reason) => this.finalizeCancelled(target, reason),
           reject: (target, name) => this.finalizeRejected(target, name),
-          complete: async (target, output) => {
+          complete: async (target, output: { content: string; provider?: string; model?: string; data?: unknown }) => {
             await this.completeRun(target, { ...output, usage: null });
             return { status: 'completed' };
           },
@@ -359,6 +422,58 @@ export class OrchestrationEngine {
     } catch (error) {
       return await this.handleProviderError(run, attempt, error);
     }
+  }
+
+  /** One question to a model, without tools. */
+  private async runModelStep(run: RunWithTaskAndAgent, job: RunJobPayload): Promise<JobOutcome> {
+    const input = run.input as { description: string; provider: string; model: string; system: string; format: string; fields: string[] };
+    await this.prisma.agentRun.update({ where: { id: run.id }, data: { status: 'running', startedAt: run.startedAt ?? new Date(), error: null, attempt: job.attempt ?? 0 } });
+    const system = [
+      input.system.trim() || run.agent.systemPrompt,
+      input.format === 'json' &&
+        `Answer with one JSON object and nothing else. It has exactly these fields: ${input.fields.join(', ')}. Use a number or true and false where that fits.`,
+    ]
+      .filter(Boolean)
+      .join('\n\n');
+    const ask = (content: string) =>
+      this.gateway.complete({ ...run, agent: { ...run.agent, provider: input.provider, model: input.model } }, {
+        purpose: 'workflow',
+        system,
+        messages: [{ role: 'user', content }],
+        maxTokens: PROVIDER_OUTPUT_TOKEN_CAP,
+      });
+    try {
+      let response = await ask(input.description);
+      let data = input.format === 'json' ? readJsonAnswer(response.content, input.fields) : undefined;
+      if (data === null) {
+        await this.log(run.id, 'warn', 'The answer did not have the wanted fields. Asking once more.');
+        response = await ask(`${input.description}\n\nYour last answer was not one JSON object with the fields ${input.fields.join(', ')}. Answer again.`);
+        data = readJsonAnswer(response.content, input.fields);
+      }
+      if (data === null) {
+        await this.failRun(run.id, run.taskId, `The model did not answer with the fields ${input.fields.join(', ')}.`);
+        return { status: 'failed' };
+      }
+      await this.completeRun(run, {
+        content: data ? JSON.stringify(data) : response.content,
+        ...(data ? { data } : {}),
+        provider: response.provider,
+        model: response.model,
+        usage: response.usage ?? null,
+        ...(response.stopReason === 'max_tokens' ? { partial: true, finishReason: 'max_output' } : {}),
+      });
+      return { status: 'completed' };
+    } catch (error) {
+      return await this.handleProviderError(run, job.attempt ?? 0, error);
+    }
+  }
+
+  /** Runs only after a person has approved. A rejection ends the run in the API. */
+  private async runApprovalStep(run: RunWithTaskAndAgent): Promise<JobOutcome> {
+    const approval = await this.prisma.approvalRequest.findFirst({ where: { runId: run.id }, include: { decidedBy: { select: { name: true } } } });
+    if (approval?.status !== 'approved') return { status: 'awaiting_approval' };
+    await this.completeRun(run, { content: approval.decisionNote ?? '', data: { approvedBy: approval.decidedBy?.name ?? null }, usage: null });
+    return { status: 'completed' };
   }
 
   /** A task follows its main run. Steps of a team run never change it. */
@@ -435,6 +550,8 @@ export class OrchestrationEngine {
       ? savedPlan.history
       : [{ role: 'user', content: userMessage }];
     let pendingPlan: RunPlan | null = savedPlan && savedPlan.toolCalls.length > 0 ? savedPlan : null;
+    const toolStep = run.kind === 'tool' ? (run.input as unknown as ToolStepInput) : null;
+    if (toolStep) pendingPlan = { ...EMPTY_PLAN, toolCalls: [{ id: TOOL_STEP_CALL, name: toolStep.tool, input: toolStep.args }] };
     if (savedPlan && savedPlan.toolCalls.length === 0) pendingPlan = null;
     const allToolCalls: LlmToolCall[] = [];
     let tokensUsed = run.tokensUsed ?? 0;
@@ -657,6 +774,16 @@ export class OrchestrationEngine {
         toolMessages.push({ role: 'tool', toolCallId: call.id, name: call.name, content });
       }
 
+      if (toolStep) {
+        // There is no agent that could react to a problem, so the step fails.
+        const call = await this.prisma.toolExecution.findFirst({ where: { runId: run.id, callId: TOOL_STEP_CALL } });
+        if (call?.status !== 'succeeded') {
+          await this.failRun(run.id, run.taskId, call?.error ?? 'The tool did not run.');
+          return { status: 'failed' };
+        }
+        await this.completeRun(run, { content: this.stringifyOutput(call.output), data: call.output, usage: null });
+        return { status: 'completed' };
+      }
       allToolCalls.push(...pendingPlan.toolCalls);
       messages = [...messages, ...toolMessages];
       pendingPlan = null;
@@ -893,8 +1020,11 @@ export class OrchestrationEngine {
     run: Pick<AgentRun, 'id' | 'taskId'>,
     output: {
       content: string;
-      provider: string;
-      model: string;
+      /** For later steps of a workflow. */
+      data?: unknown;
+      /** Missing when no model wrote the result. */
+      provider?: string;
+      model?: string;
       usage: { inputTokens?: number; outputTokens?: number } | null;
       toolCalls?: Array<{ id: string; name: string; input: Record<string, unknown> }>;
       partial?: boolean;
@@ -923,7 +1053,7 @@ export class OrchestrationEngine {
           message: output.partial
             ? `Run completed with a partial result (${output.finishReason}).`
             : 'Run completed successfully.',
-          data: { provider: output.provider, model: output.model, ...(output.partial ? { partial: true } : {}) },
+          data: { provider: output.provider ?? null, model: output.model ?? null, ...(output.partial ? { partial: true } : {}) },
         },
       }),
     ]);

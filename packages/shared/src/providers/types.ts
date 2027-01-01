@@ -35,7 +35,7 @@ export interface LlmRequest {
   temperature?: number | null;
   maxTokens?: number;
   /** Why the call is made. Recorded with usage; the mock provider also uses it to pick a reply. */
-  purpose?: 'agent' | 'plan' | 'summary';
+  purpose?: 'agent' | 'plan' | 'summary' | 'workflow';
   /** Names the planner may assign. Only the mock provider reads this. */
   planAgents?: string[];
 }

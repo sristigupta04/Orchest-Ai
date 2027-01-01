@@ -7,6 +7,8 @@ export interface WorkspaceData {
   searchKnowledge(input: { query: string; tags?: string[] }): Promise<{ hits: KnowledgeHit[]; byMeaning: boolean }>;
   /** Saves a proposal. A person decides whether it is kept. */
   proposeMemory(input: { content: string; about: 'project' | 'person' }): Promise<'proposed' | 'known'>;
+  /** A saved API key. It may only be sent to its host. */
+  apiKey(name: string): Promise<{ host: string; header: string; value: string } | null>;
   searchResults(query: string): Promise<Array<{ runId: string; title: string; finishedAt: string; text: string }>>;
 }
 

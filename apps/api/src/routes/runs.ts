@@ -12,6 +12,11 @@ const logsQuerySchema = z.object({
 
 const fileParamsSchema = z.object({ id: z.string().min(1).max(64), fileId: z.string().min(1).max(64) });
 
+function stepName(definition: unknown, nodeId: string): string {
+  const { nodes } = definition as { nodes: Array<{ id: string; name: string }> };
+  return nodes.find(({ id }) => id === nodeId)?.name ?? nodeId;
+}
+
 async function findOwnedRun(app: FastifyInstance, userId: string, runId: string) {
   return app.prisma.agentRun.findFirst({
     where: { id: runId, project: { workspace: { members: { some: { userId } } } } },
@@ -57,6 +62,11 @@ export async function runRoutes(app: FastifyInstance): Promise<void> {
         files: { select: { id: true, name: true, mimeType: true, size: true }, orderBy: { createdAt: 'asc' } },
         parentRun: { select: { id: true, task: { select: { title: true } } } },
         planStep: { select: { title: true } },
+        workflow: { select: { id: true, name: true } },
+        workflowStep: { select: { nodeId: true, run: { select: { definition: true } } } },
+        workflowRun: {
+          include: { steps: { orderBy: { position: 'asc' }, include: { childRun: { select: { id: true, status: true } } } } },
+        },
         testSkillVersion: { select: { version: true, skill: { select: { id: true, name: true } } } },
         teamPlan: {
           include: {
@@ -69,15 +79,23 @@ export async function runRoutes(app: FastifyInstance): Promise<void> {
       },
     });
     if (!run) throw notFound('Run');
+    // A workflow can start a team, and a team starts agents.
+    const runIds = [id];
+    for (let parents = [id]; parents.length > 0; ) {
+      parents = (await app.prisma.agentRun.findMany({ where: { parentRunId: { in: parents } }, select: { id: true } })).map((child) => child.id);
+      runIds.push(...parents);
+    }
+    const { workflowStep, ...rest } = run;
     const usage = await app.prisma.usageRecord.groupBy({
       by: ['provider', 'model'],
-      where: { runId: { in: [id, ...(run.teamPlan?.steps.flatMap((step) => step.childRunId ?? []) ?? [])] } },
+      where: { runId: { in: runIds } },
       _sum: { inputTokens: true, outputTokens: true, reportedCostUsd: true, estimatedCostUsd: true },
       _count: { _all: true },
     });
     return {
       run: {
-        ...shapeRun(run),
+        ...shapeRun(rest),
+        ...(workflowStep ? { workflowStepName: stepName(workflowStep.run.definition, workflowStep.nodeId) } : {}),
         modelUsage: usage.map((row) => ({ provider: row.provider, model: row.model, calls: row._count._all, ...row._sum })),
       },
     };
@@ -124,7 +142,7 @@ export async function runRoutes(app: FastifyInstance): Promise<void> {
     const run = await findOwnedRun(app, userId, id);
     if (!run) throw notFound('Run');
     if (run.parentRunId) {
-      throw conflict('STEP_OF_TEAM_RUN', 'This is one step of a team run. Cancel the team run instead.');
+      throw conflict('STEP_OF_TEAM_RUN', 'This is one step of a larger run. Cancel the larger run instead.');
     }
     const status = run.status as RunStatus;
     if (isTerminalRunStatus(status)) {
@@ -168,9 +186,9 @@ export async function runRoutes(app: FastifyInstance): Promise<void> {
           },
         }),
       ]);
-      // A team run has no job while it waits for its steps, so wake it. If the queue is down,
+      // A team or workflow run has no job while it waits for its steps, so wake it. If the queue is down,
       // the worker's recovery sweep picks the cancellation up later.
-      if (run.kind === 'team') {
+      if (run.kind === 'team' || run.kind === 'workflow') {
         await app.publisher
           .publish({ runId: id, kind: 'resume', attempt: 0, reason: 'cancel-requested' })
           .catch((error: unknown) => app.appLog.warn('Could not wake a cancelled team run', { runId: id, error: String(error) }));

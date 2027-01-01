@@ -98,7 +98,7 @@ export async function requireRun(
 
 /** Agents a workspace can use: its own plus the built-in ones. */
 export function visibleAgents(workspaceId: string): Prisma.AgentProfileWhereInput {
-  return { OR: [{ workspaceId }, { workspaceId: null }] };
+  return { system: false, OR: [{ workspaceId }, { workspaceId: null }] };
 }
 
 export function requirePlatformAdmin(user: SessionUser): void {

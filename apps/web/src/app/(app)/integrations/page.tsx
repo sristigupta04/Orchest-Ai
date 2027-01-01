@@ -7,6 +7,7 @@ import { formatDate, relativeTime } from '@/lib/format';
 import type { PluginDto, ToolInfoDto } from '@/lib/types';
 import { useAction, useResource } from '@/lib/useResource';
 import { StatusBadge } from '@/components/StatusBadge';
+import { ApiKeys } from '@/components/ApiKeys';
 import { TryTool } from '@/components/TryTool';
 import { Button, Card, ConfirmDialog, ErrorBanner, Field, Input, LoadingBlock, Modal, PageHeader } from '@/components/ui';
 import { useWorkspace } from '@/components/workspace';
@@ -230,6 +231,7 @@ export default function IntegrationsPage() {
             </>
           )}
         </div>
+        <ApiKeys />
         <p className="text-sm text-slate-600">
           Is a service missing? If it offers an MCP server, add it under{' '}
           <Link href="/mcp" className="font-medium text-ocean-700 underline">

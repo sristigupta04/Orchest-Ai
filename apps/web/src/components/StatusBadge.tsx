@@ -24,6 +24,7 @@ const STATUS_STYLES: Record<string, string> = {
   debug: 'bg-slate-100 text-slate-600 ring-slate-200',
   waiting_approval: 'bg-amber-50 text-amber-800 ring-amber-200',
   not_running: 'bg-slate-100 text-slate-600 ring-slate-200',
+  waiting: 'bg-amber-50 text-amber-800 ring-amber-200',
   skipped: 'bg-slate-100 text-slate-600 ring-slate-200',
   connected: 'bg-emerald-50 text-emerald-700 ring-emerald-200',
   configured: 'bg-emerald-50 text-emerald-700 ring-emerald-200',

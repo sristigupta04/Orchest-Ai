@@ -16,6 +16,10 @@ import type {
   ConnectableProvider,
   WorkspacePermission,
   WorkspaceRoleName,
+  WorkflowConfig,
+  WorkflowDefinition,
+  WorkflowProblem,
+  WorkflowStepStatus,
 } from '@orchestai/shared/client';
 
 export type {
@@ -121,6 +125,9 @@ export interface RunDetail extends RunSummaryDto {
   plan?: unknown;
   parentRun: { id: string; task: { title: string } } | null;
   planStep: { title: string } | null;
+  workflow: { id: string; name: string } | null;
+  workflowRun: WorkflowRunDto | null;
+  workflowStepName?: string;
   teamPlan: { objective: string; steps: PlanStepDto[] } | null;
   modelUsage: ModelUsageDto[];
   agent?: { id: string; name: string; provider: string; model: string };
@@ -218,4 +225,64 @@ export interface DocumentDto {
   chunkCount: number;
   createdByEmail: string;
   createdAt: string;
+}
+
+export interface ApiKeyDto {
+  id: string;
+  name: string;
+  host: string;
+  header: string;
+  hint: string;
+  createdByEmail: string;
+  createdAt: string;
+}
+
+export interface WorkflowSummaryDto {
+  id: string;
+  projectId: string;
+  projectName: string;
+  name: string;
+  description: string;
+  revision: number;
+  publishedVersion: number | null;
+  active: boolean;
+  nextRunAt: string | null;
+  triggerError: string | null;
+  trigger: 'manual' | 'schedule' | 'webhook';
+  hasWebhookSecret: boolean;
+  stepCount: number;
+  updatedAt: string;
+  lastRun: { id: string; status: RunStatus; createdAt: string } | null;
+}
+
+export interface WorkflowDto extends Omit<WorkflowSummaryDto, 'lastRun'> {
+  draft: WorkflowDefinition;
+  problems: WorkflowProblem[];
+  publishedTrigger: WorkflowConfig<'trigger'> | null;
+  changedSincePublish: boolean;
+  webhookPath: string;
+  versions: Array<{ version: number; note: string; createdByEmail: string; createdAt: string }>;
+}
+
+export interface WorkflowStepDto {
+  id: string;
+  nodeId: string;
+  status: WorkflowStepStatus;
+  branch: string | null;
+  attempt: number;
+  input: unknown;
+  output: { text?: string; data?: unknown; error?: string } | null;
+  error: string | null;
+  wakeAt: string | null;
+  startedAt: string | null;
+  finishedAt: string | null;
+  childRun: { id: string; status: RunStatus } | null;
+}
+
+export interface WorkflowRunDto {
+  version: number | null;
+  trigger: 'manual' | 'test' | 'schedule' | 'webhook';
+  definition: WorkflowDefinition;
+  input: Record<string, unknown>;
+  steps: WorkflowStepDto[];
 }

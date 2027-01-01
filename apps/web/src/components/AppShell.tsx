@@ -41,6 +41,7 @@ const NAV_GROUPS: Array<{ label: string; items: NavItem[] }> = [
   {
     label: 'Build',
     items: [
+      { href: '/workflows', label: 'Workflows', icon: <Icon path="M4 4h6v5H4V4Zm10 11h6v5h-6v-5ZM7 9v6a2 2 0 0 0 2 2h5" /> },
       { href: '/agents', label: 'Agents', icon: <Icon path="M12 3v3m-6 3h12a2 2 0 0 1 2 2v7a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2v-7a2 2 0 0 1 2-2Zm4 5h.01M14 13h.01M9 17h6" /> },
       { href: '/skills', label: 'Skills', icon: <Icon path="M4 5a2 2 0 0 1 2-2h13v15H6a2 2 0 0 0-2 2V5Zm0 15a2 2 0 0 0 2 2h13v-4M8 7h7M8 11h5" /> },
       { href: '/knowledge', label: 'Knowledge', icon: <Icon path="M5 3h9l5 5v13H5V3Zm9 0v5h5M8 13h8M8 17h5" /> },
@@ -69,8 +70,7 @@ const NAV_GROUPS: Array<{ label: string; items: NavItem[] }> = [
 
 function isActive(pathname: string, href: string): boolean {
   if (href === '/runs') return pathname === '/runs' || pathname.startsWith('/runs/');
-  if (href === '/projects') return pathname === '/projects' || pathname.startsWith('/projects/');
-  return pathname === href;
+  return pathname === href || (['/projects', '/workflows'].includes(href) && pathname.startsWith(`${href}/`));
 }
 
 export function AppShell({ children }: { children: ReactNode }) {

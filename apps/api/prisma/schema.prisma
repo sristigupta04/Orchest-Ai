@@ -73,6 +73,7 @@ model UsageRecord {
   projectId        String?
   agentId          String?
   runId            String?
+  workflowId       String?
   provider         String
   model            String
   purpose          String
@@ -194,6 +195,107 @@ model Workspace {
   webBlockedDomains   String[]
   memories            Memory[]
   documents           KnowledgeDocument[]
+  workflows           Workflow[]
+  apiKeys             ApiKey[]
+}
+
+/// `draft` is what people edit. Triggers start the published version only.
+model Workflow {
+  id               String    @id @default(cuid())
+  workspaceId      String
+  workspace        Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  projectId        String
+  project          Project   @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  name             String
+  description      String    @default("")
+  draft            Json
+  /// Goes up with each change of the draft, so two people cannot overwrite each other.
+  revision         Int       @default(1)
+  publishedVersion Int?
+  /// Schedules and webhooks start runs with the access of this person.
+  publishedById    String?
+  /// Turns the schedule or webhook on.
+  active           Boolean   @default(false)
+  nextRunAt        DateTime?
+  triggerError     String?
+  webhookSecretCiphertext String?
+  createdById      String
+  createdByEmail   String
+  createdAt        DateTime  @default(now())
+  updatedAt        DateTime  @updatedAt
+  versions         WorkflowVersion[]
+  runs             AgentRun[]
+
+  @@index([workspaceId, updatedAt])
+  @@index([active, nextRunAt])
+}
+
+model WorkflowVersion {
+  id             String   @id @default(cuid())
+  workflowId     String
+  workflow       Workflow @relation(fields: [workflowId], references: [id], onDelete: Cascade)
+  version        Int
+  definition     Json
+  note           String   @default("")
+  createdByEmail String
+  createdAt      DateTime @default(now())
+
+  @@unique([workflowId, version])
+}
+
+/// Holds its own copy of the definition, so edits never change a run.
+model WorkflowRun {
+  runId      String   @id
+  run        AgentRun @relation(fields: [runId], references: [id], onDelete: Cascade)
+  /// Null for a test of the draft.
+  version    Int?
+  /// "manual", "test", "schedule" or "webhook"
+  trigger    String
+  definition Json
+  input      Json
+  dedupeKey  String?  @unique
+  steps      WorkflowStep[]
+}
+
+/// State of one step. Together these rows are the checkpoint of a workflow run.
+model WorkflowStep {
+  id         String      @id @default(cuid())
+  runId      String
+  run        WorkflowRun @relation(fields: [runId], references: [runId], onDelete: Cascade)
+  nodeId     String
+  position   Int
+  /// "pending", "waiting", "running", "completed", "failed" or "skipped"
+  status     String      @default("pending")
+  branch     String?
+  attempt    Int         @default(0)
+  /// The input after placeholders were filled in.
+  input      Json?
+  output     Json?
+  error      String?
+  childRunId String?     @unique
+  childRun   AgentRun?   @relation(fields: [childRunId], references: [id], onDelete: SetNull)
+  wakeAt     DateTime?
+  startedAt  DateTime?
+  finishedAt DateTime?
+
+  @@unique([runId, nodeId])
+  @@index([status, wakeAt])
+}
+
+/// A key for one web service. It is sent only to `host`.
+model ApiKey {
+  id              String    @id @default(cuid())
+  workspaceId     String
+  workspace       Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  name            String
+  host            String
+  header          String
+  valueCiphertext String
+  hint            String
+  createdByEmail  String
+  createdAt       DateTime  @default(now())
+
+  @@unique([workspaceId, name])
 }
 
 /// A short fact for later runs. Agents can only propose one. A person accepts it.
@@ -261,7 +363,7 @@ model KnowledgeChunk {
   /// One signed byte per dimension.
   embedding      Bytes?
   /// One bit per dimension, for a fast first selection.
-  embeddingBits  Unsupported("bit varying")?
+  embeddingBits  String? @db.VarBit
 
   @@index([documentId, position])
 }
@@ -358,6 +460,7 @@ model Project {
   @@index([userId])
   @@index([workspaceId, updatedAt])
   @@index([createdAt])
+  workflows   Workflow[]
 }
 
 /// workspaceId is null for built-in agents: visible to everyone, changed only by the platform admin.
@@ -372,6 +475,8 @@ model AgentProfile {
   provider     String   @default("mock")
   model        String   @default("mock-orchestrator")
   temperature  Float?
+  /// Used by the engine itself. Never listed.
+  system       Boolean  @default(false)
   /// Gives saved notes to the agent.
   useMemory    Boolean  @default(true)
   memories     Memory[]
@@ -483,7 +588,12 @@ model AgentRun {
   parentRunId     String?
   parentRun       AgentRun?       @relation("ChildRuns", fields: [parentRunId], references: [id], onDelete: Cascade)
   childRuns       AgentRun[]      @relation("ChildRuns")
-  /// "agent" runs one agent. "team" plans the work and starts child runs.
+  /// Set on a workflow run and on the runs of its steps.
+  workflowId      String?
+  workflow        Workflow?       @relation(fields: [workflowId], references: [id], onDelete: SetNull)
+  workflowRun     WorkflowRun?
+  workflowStep    WorkflowStep?
+  /// "agent" runs one agent. "team" and "workflow" start child runs. "llm", "tool" and "approval" are single steps of a workflow.
   kind            String          @default("agent")
   teamPlan        ExecutionPlan?  @relation("TeamPlan")
   planStep        PlanStep?       @relation("StepRun")
@@ -506,6 +616,7 @@ model AgentRun {
   @@index([status])
   @@index([taskId])
   @@index([parentRunId])
+  @@index([workflowId, createdAt])
   @@index([projectId, createdAt])
   @@index([createdAt])
 }

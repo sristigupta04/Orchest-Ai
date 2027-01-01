@@ -123,7 +123,7 @@ export async function modelRoutes(app: FastifyInstance): Promise<void> {
         _count: { _all: true },
       }),
       app.prisma.usageRecord.groupBy({ by: ['agentId'], where, _sum: sums, _count: { _all: true } }),
-      app.prisma.agentProfile.findMany({ select: { id: true, name: true }, where: { OR: [{ workspaceId }, { workspaceId: null }] } }),
+      app.prisma.agentProfile.findMany({ select: { id: true, name: true }, where: { system: false, OR: [{ workspaceId }, { workspaceId: null }] } }),
       app.prisma.$queryRaw<Array<{ day: string; tokens: number; calls: number }>>`
         SELECT to_char("createdAt", 'YYYY-MM-DD') AS day,
                SUM("inputTokens" + "outputTokens")::float8 AS tokens,

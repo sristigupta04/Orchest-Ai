@@ -72,7 +72,7 @@ export function formatUsd(value: number | null | undefined): string {
 }
 
 export function approvalName(toolName: string): string {
-  return toolName === 'team_plan' ? 'Team plan' : toolName;
+  return toolName === 'team_plan' ? 'Team plan' : toolName === 'workflow_approval' ? 'Workflow decision' : toolName;
 }
 
 export function formatBytes(bytes: number): string {

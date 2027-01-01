@@ -316,8 +316,8 @@ describe('model gateway and team runs (PostgreSQL)', () => {
       await t.start();
       await prisma.approvalRequest.updateMany({ data: { status: 'approved' } });
       await prisma.agentRun.update({ where: { id: t.run.id }, data: { status: 'running' } });
-      expect(await t.engine.wakeQuietTeamRuns()).toBe(0);
-      expect(await t.engine.wakeQuietTeamRuns(-1000)).toBe(1);
+      expect(await t.engine.wakeQuietRuns()).toBe(0);
+      expect(await t.engine.wakeQuietRuns(-1000)).toBe(1);
       await t.drain();
       expect((await t.read()).status).toBe('completed');
     });

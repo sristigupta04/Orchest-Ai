@@ -99,7 +99,7 @@ export interface RunSummaryDto {
   agentId: string;
   agentName?: string;
   taskTitle?: string;
-  kind: 'agent' | 'team';
+  kind: 'agent' | 'team' | 'workflow' | 'llm' | 'tool' | 'approval';
   parentRunId: string | null;
   status: RunStatus;
   attempt: number;

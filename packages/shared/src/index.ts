@@ -11,6 +11,8 @@ export * from './rbac.js';
 export * from './catalog.js';
 export * from './routing.js';
 export * from './plan.js';
+export * from './workflow.js';
+export * from './workflow-templates.js';
 export * from './skills.js';
 export * from './skill-file.js';
 export * from './integration-schemas.js';
