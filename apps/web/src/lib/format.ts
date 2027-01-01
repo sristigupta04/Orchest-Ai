@@ -59,3 +59,18 @@ export function prettyJson(value: unknown): string {
 export function statusLabel(status: string): string {
   return status.replace(/_/g, ' ');
 }
+
+export function formatTokens(value: number): string {
+  return new Intl.NumberFormat(undefined, { notation: value >= 100000 ? 'compact' : 'standard', maximumFractionDigits: 1 }).format(value);
+}
+
+/** Null means that nobody reported or estimated a cost. It is not the same as zero. */
+export function formatUsd(value: number | null | undefined): string {
+  if (value === null || value === undefined) return 'Unknown';
+  if (value > 0 && value < 0.01) return '< $0.01';
+  return `$${value.toFixed(2)}`;
+}
+
+export function approvalName(toolName: string): string {
+  return toolName === 'team_plan' ? 'Team plan' : toolName;
+}

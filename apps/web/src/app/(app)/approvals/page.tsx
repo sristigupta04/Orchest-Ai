@@ -3,7 +3,7 @@
 import Link from 'next/link';
 import { useCallback, useEffect, useState } from 'react';
 import { api, errorMessage } from '@/lib/api';
-import { formatDate, relativeTime } from '@/lib/format';
+import { approvalName, formatDate, relativeTime } from '@/lib/format';
 import type { ApprovalDto } from '@/lib/types';
 import {
   Button,
@@ -18,6 +18,7 @@ import {
   PageHeader,
   Textarea,
 } from '@/components/ui';
+import { useWorkspace } from '@/components/workspace';
 import { StatusBadge } from '@/components/StatusBadge';
 
 type Filter = 'pending' | 'approved' | 'rejected' | 'all';
@@ -30,6 +31,7 @@ const FILTERS: Array<{ value: Filter; label: string }> = [
 ];
 
 export default function ApprovalsPage() {
+  const { can } = useWorkspace();
   const [filter, setFilter] = useState<Filter>('pending');
   const [approvals, setApprovals] = useState<ApprovalDto[] | null>(null);
   const [loading, setLoading] = useState(true);
@@ -90,7 +92,7 @@ export default function ApprovalsPage() {
     <div>
       <PageHeader
         title="Approval inbox"
-        description="Tools that require human permission pause the run until you approve or reject them. Rejected tools never execute."
+        description="Runs pause here when a tool or a team plan needs permission. Rejected requests never execute."
       />
 
       {error && (
@@ -135,7 +137,7 @@ export default function ApprovalsPage() {
               <div className="flex flex-wrap items-start justify-between gap-4">
                 <div className="min-w-0 flex-1">
                   <div className="flex flex-wrap items-center gap-2">
-                    <span className="font-mono text-sm font-semibold text-slate-900">{approval.toolName}</span>
+                    <span className="font-mono text-sm font-semibold text-slate-900">{approvalName(approval.toolName)}</span>
                     <StatusBadge status={approval.status} />
                     <span className="text-xs text-slate-400" title={formatDate(approval.createdAt)}>
                       requested {relativeTime(approval.createdAt)}
@@ -155,7 +157,7 @@ export default function ApprovalsPage() {
                     </p>
                   )}
                   <div className="mt-3">
-                    <p className="text-xs uppercase tracking-wide text-slate-500">Requested tool input</p>
+                    <p className="text-xs uppercase tracking-wide text-slate-500">What will run</p>
                     <JsonBlock value={approval.toolInput} className="mt-1 max-h-48" />
                   </div>
                   {approval.decidedAt && (
@@ -166,7 +168,7 @@ export default function ApprovalsPage() {
                   )}
                 </div>
 
-                {approval.status === 'pending' && (
+                {approval.status === 'pending' && can('approvals.decide') && (
                   <div className="flex shrink-0 flex-col gap-2">
                     <Button onClick={() => openDecision('approve', approval)}>Approve</Button>
                     <Button variant="danger-outline" onClick={() => openDecision('reject', approval)}>
@@ -183,11 +185,11 @@ export default function ApprovalsPage() {
       <Modal
         open={decision !== null}
         onClose={() => setDecision(null)}
-        title={decision?.type === 'approve' ? 'Approve tool action' : 'Reject tool action'}
+        title={decision?.type === 'approve' ? 'Approve request' : 'Reject request'}
         description={
           decision?.type === 'approve'
-            ? 'The worker resumes the run and executes the real tool with the input shown below.'
-            : 'The run ends as rejected. The tool will not be executed.'
+            ? 'The run continues with exactly what is shown below.'
+            : 'The run ends and nothing is executed.'
         }
         footer={
           <>
@@ -199,7 +201,7 @@ export default function ApprovalsPage() {
               onClick={() => void submitDecision()}
               loading={deciding}
             >
-              {decision?.type === 'approve' ? 'Approve and run tool' : 'Reject action'}
+              {decision?.type === 'approve' ? 'Approve and continue' : 'Reject request'}
             </Button>
           </>
         }
@@ -208,7 +210,7 @@ export default function ApprovalsPage() {
           <div className="space-y-4">
             <div className="rounded-lg border border-slate-200 bg-slate-50 p-3 text-sm">
               <p>
-                Tool: <span className="font-mono font-semibold text-slate-900">{decision.approval.toolName}</span>
+                Request: <span className="font-mono font-semibold text-slate-900">{approvalName(decision.approval.toolName)}</span>
               </p>
               <p className="mt-1 text-xs text-slate-600">{decision.approval.reason}</p>
             </div>

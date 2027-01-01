@@ -1,0 +1,208 @@
+import type { AgentProfile, AgentRun, PrismaClient, Project, Task } from '@prisma/client';
+import {
+  classifyTask,
+  createProvider,
+  modelChoiceSchema,
+  preferHealthy,
+  ProviderError,
+  routeCandidates,
+  type LlmProvider,
+  type LlmRequest,
+  type LlmResponse,
+  type LogLevel,
+  type ModelChoice,
+  type ProviderName,
+} from '@orchestai/shared';
+import { createSafeFetch, decryptSecret, parseEncryptionKey } from '@orchestai/shared/node';
+
+export type RunWithTaskAndAgent = AgentRun & { task: Task; agent: AgentProfile; project: Project };
+export type GatewayRequest = Omit<LlmRequest, 'model' | 'purpose'> & { purpose: NonNullable<LlmRequest['purpose']> };
+
+const HEALTH_WINDOW_MS = 5 * 60 * 1000;
+const FAILURES_BEFORE_DEMOTION = 3;
+
+export interface GatewayDeps {
+  prisma: PrismaClient;
+  env: Record<string, string | undefined>;
+  fetchImpl?: typeof fetch;
+  log: (runId: string, level: LogLevel, message: string, data?: unknown) => Promise<void>;
+}
+
+/** Credentials belong to the person who started the run, never to another workspace member. */
+export function credentialsUserId(run: RunWithTaskAndAgent): string {
+  return run.createdById ?? run.project.userId;
+}
+
+export function readFallbacks(value: unknown): ModelChoice[] {
+  const parsed = modelChoiceSchema.array().safeParse(value);
+  return parsed.success ? parsed.data : [];
+}
+
+/** Every model call goes through here: budget check, routing, fallback and usage accounting. */
+export class ModelGateway {
+  constructor(private readonly deps: GatewayDeps) {}
+
+  async complete(run: RunWithTaskAndAgent, request: GatewayRequest): Promise<LlmResponse> {
+    await this.assertBudget(run.project.workspaceId);
+    const candidates = await this.candidates(run);
+    if (candidates.length === 0) {
+      throw new ProviderError(
+        'PROVIDER_NOT_CONFIGURED',
+        'PROVIDER_NOT_CONFIGURED: this agent uses automatic routing, but the workspace has no route for it. Add one on the Models page.',
+      );
+    }
+    const errors: ProviderError[] = [];
+    for (const [index, candidate] of candidates.entries()) {
+      const started = Date.now();
+      try {
+        const provider = await this.provider(candidate.provider, credentialsUserId(run));
+        const response = await provider.complete({ ...request, model: candidate.model });
+        await this.record(run, request.purpose, candidate, Date.now() - started, response);
+        if (candidates.length > 1) {
+          await this.deps.log(run.id, 'info', `Chose ${candidate.provider}/${candidate.model}: ${candidate.reason}.`, {
+            tried: candidates.slice(0, index + 1).map(({ provider, model }) => `${provider}/${model}`),
+          });
+        }
+        return response;
+      } catch (error) {
+        if (!(error instanceof ProviderError)) throw error;
+        errors.push(error);
+        // A missing connection is a settings problem, not a failed call.
+        if (error.code !== 'PROVIDER_NOT_CONFIGURED') {
+          await this.record(run, request.purpose, candidate, Date.now() - started, null, error.code);
+        }
+        const next = candidates[index + 1];
+        if (next) {
+          await this.deps.log(
+            run.id,
+            'warn',
+            `${candidate.provider}/${candidate.model} failed: ${error.message}. Trying ${next.provider}/${next.model}.`,
+            { code: error.code },
+          );
+        }
+      }
+    }
+    // Prefer an error worth retrying, so one bad fallback does not end a run that could recover.
+    throw errors.find((error) => error.retryable) ?? errors[0];
+  }
+
+  private async candidates(run: RunWithTaskAndAgent) {
+    const routes = await this.deps.prisma.modelRoute.findMany({ where: { workspaceId: run.project.workspaceId } });
+    const candidates = routeCandidates({
+      agent: { provider: run.agent.provider, model: run.agent.model, fallbacks: readFallbacks(run.agent.fallbacks) },
+      routes: routes.map((route) => ({ ...route, provider: route.provider as ProviderName })),
+      taskClass: classifyTask(`${run.task.title}\n${run.task.description}`),
+    });
+    if (candidates.length < 2) return candidates;
+    const unhealthy = new Set<string>();
+    for (const provider of new Set(candidates.map((candidate) => candidate.provider))) {
+      const recent = await this.deps.prisma.usageRecord.findMany({
+        where: { userId: credentialsUserId(run), provider, createdAt: { gt: new Date(Date.now() - HEALTH_WINDOW_MS) } },
+        orderBy: { createdAt: 'desc' },
+        take: FAILURES_BEFORE_DEMOTION,
+        select: { ok: true },
+      });
+      if (recent.length === FAILURES_BEFORE_DEMOTION && recent.every((record) => !record.ok)) unhealthy.add(provider);
+    }
+    return preferHealthy(candidates, unhealthy);
+  }
+
+  private async provider(name: ProviderName, userId: string): Promise<LlmProvider> {
+    const { env } = this.deps;
+    const allowLocal = env.ALLOW_LOCAL_AI_ENDPOINTS === 'true';
+    const fetchImpl = this.deps.fetchImpl ?? (createSafeFetch({ allowLocal }) as unknown as typeof fetch);
+    if (name === 'mock') return createProvider('mock', { env, fetchImpl });
+    const connection = await this.deps.prisma.aiProviderConnection.findUnique({
+      where: { userId_provider: { userId, provider: name } },
+    });
+    if (!connection) {
+      throw new ProviderError(
+        'PROVIDER_NOT_CONFIGURED',
+        `PROVIDER_NOT_CONFIGURED: the person who started this task has no "${name}" AI connection. Add one in Settings.`,
+      );
+    }
+    let apiKey: string;
+    try {
+      apiKey = decryptSecret(connection.apiKeyCiphertext, parseEncryptionKey(env.CONNECTION_ENCRYPTION_KEY));
+    } catch {
+      throw new ProviderError(
+        'PROVIDER_NOT_CONFIGURED',
+        `PROVIDER_NOT_CONFIGURED: the "${name}" AI connection could not be decrypted. Check CONNECTION_ENCRYPTION_KEY or save the key again.`,
+      );
+    }
+    return createProvider(name, {
+      env,
+      fetchImpl,
+      apiKey,
+      baseUrl: connection.baseUrl ?? undefined,
+      defaultModel: connection.defaultModel ?? undefined,
+      allowLocalEndpoints: allowLocal,
+    });
+  }
+
+  /** Checked before each call. Calls already running in parallel can go slightly over the limit. */
+  private async assertBudget(workspaceId: string): Promise<void> {
+    const { prisma } = this.deps;
+    const workspace = await prisma.workspace.findUniqueOrThrow({ where: { id: workspaceId } });
+    if (workspace.monthlyTokenLimit === null && workspace.monthlyCostLimitUsd === null) return;
+    const now = new Date();
+    const since = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), 1));
+    const where = { workspaceId, createdAt: { gte: since } };
+    const [tokens, estimatedOnly] = await Promise.all([
+      prisma.usageRecord.aggregate({ where, _sum: { inputTokens: true, outputTokens: true, reportedCostUsd: true } }),
+      prisma.usageRecord.aggregate({ where: { ...where, reportedCostUsd: null }, _sum: { estimatedCostUsd: true } }),
+    ]);
+    const used = (tokens._sum.inputTokens ?? 0) + (tokens._sum.outputTokens ?? 0);
+    const cost = (tokens._sum.reportedCostUsd ?? 0) + (estimatedOnly._sum.estimatedCostUsd ?? 0);
+    if (workspace.monthlyTokenLimit !== null && used >= workspace.monthlyTokenLimit) {
+      throw new ProviderError(
+        'BUDGET_EXCEEDED',
+        `BUDGET_EXCEEDED: this workspace used ${used} of its ${workspace.monthlyTokenLimit} tokens this month.`,
+      );
+    }
+    if (workspace.monthlyCostLimitUsd !== null && cost >= workspace.monthlyCostLimitUsd) {
+      throw new ProviderError(
+        'BUDGET_EXCEEDED',
+        `BUDGET_EXCEEDED: this workspace spent $${cost.toFixed(2)} of its $${workspace.monthlyCostLimitUsd.toFixed(2)} budget this month.`,
+      );
+    }
+  }
+
+  private async record(
+    run: RunWithTaskAndAgent,
+    purpose: string,
+    choice: ModelChoice,
+    latencyMs: number,
+    response: LlmResponse | null,
+    errorCode?: string,
+  ): Promise<void> {
+    const { workspaceId } = run.project;
+    const inputTokens = response?.usage?.inputTokens ?? 0;
+    const outputTokens = response?.usage?.outputTokens ?? 0;
+    const price = await this.deps.prisma.modelPrice.findUnique({
+      where: { workspaceId_provider_model: { workspaceId, provider: choice.provider, model: choice.model } },
+    });
+    await this.deps.prisma.usageRecord.create({
+      data: {
+        workspaceId,
+        userId: credentialsUserId(run),
+        projectId: run.projectId,
+        agentId: run.agentId,
+        runId: run.id,
+        provider: choice.provider,
+        model: choice.model,
+        purpose,
+        inputTokens,
+        outputTokens,
+        latencyMs,
+        ok: response !== null,
+        errorCode: errorCode ?? null,
+        reportedCostUsd: response?.usage?.costUsd ?? null,
+        estimatedCostUsd:
+          response && price
+            ? (inputTokens * price.inputUsdPerMillion + outputTokens * price.outputUsdPerMillion) / 1_000_000
+            : null,
+      },
+    });
+  }
+}

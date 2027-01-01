@@ -50,6 +50,7 @@ export class RunQueueConsumer {
   private channel: AmqpChannel | null = null;
   private closing = false;
   private consumerTag: string | null = null;
+  private sweepTimer: NodeJS.Timeout | undefined;
 
   constructor(private readonly options: RunQueueConsumerOptions) {
     this.topology = options.topology ?? defaultQueueTopology();
@@ -97,11 +98,26 @@ export class RunQueueConsumer {
 
     this.connection = connection;
     this.channel = channel;
+    this.options.engine.enqueue = async (job) => {
+      channel.publish(
+        this.topology.exchange,
+        this.topology.routingKey,
+        Buffer.from(JSON.stringify({ ...job, enqueuedAt: new Date().toISOString() })),
+        { persistent: true, contentType: 'application/json', messageId: job.runId },
+      );
+    };
     this.consumerTag = consumeResult.consumerTag;
+    clearInterval(this.sweepTimer);
+    this.sweepTimer = setInterval(() => {
+      this.options.engine.wakeQuietTeamRuns().catch((error: unknown) => {
+        this.options.logger.warn('Recovery sweep failed', { error: String(error) });
+      });
+    }, 60000);
   }
 
   async close(): Promise<void> {
     this.closing = true;
+    clearInterval(this.sweepTimer);
     try {
       if (this.channel && this.consumerTag) {
         await this.channel.cancel(this.consumerTag).catch(() => undefined);

@@ -1,9 +1,11 @@
 import type { FastifyInstance } from 'fastify';
-import { approvalDecisionSchema, approvalListQuerySchema, idParamSchema } from '@orchestai/shared';
+import { approvalDecisionSchema, approvalListQuerySchema, idParamSchema, TEAM_PLAN_APPROVAL } from '@orchestai/shared';
 import { parseInput } from '../lib/parse.js';
 import { conflict, notFound, serviceUnavailable } from '../errors.js';
-import { currentWorkspace, requireRun } from '../services/access.js';
+import { currentWorkspace, requireRun, taskOfMainRun } from '../services/access.js';
 import { approvalRunInclude, shapeApproval } from '../serializers.js';
+
+const describeAction = (name: string) => (name === TEAM_PLAN_APPROVAL ? 'Team plan' : `Tool "${name}"`);
 
 export async function approvalRoutes(app: FastifyInstance): Promise<void> {
   app.get('/approvals', { preHandler: app.authenticate }, async (request) => {
@@ -67,12 +69,12 @@ export async function approvalRoutes(app: FastifyInstance): Promise<void> {
         where: { id: approval.runId },
         data: { status: 'running', error: null },
       });
-      await tx.task.update({ where: { id: approval.run.taskId }, data: { status: 'running' } });
+      await tx.task.updateMany({ where: taskOfMainRun(approval.run.taskId, approval.runId), data: { status: 'running' } });
       await tx.executionLog.create({
         data: {
           runId: approval.runId,
           level: 'info',
-          message: `Approval granted for tool "${approval.toolName}" by ${request.user!.email}.`,
+          message: `${describeAction(approval.toolName)} approved by ${request.user!.email}.`,
           data: { approvalId: approval.id, toolName: approval.toolName, note: body.note || null },
         },
       });
@@ -101,7 +103,7 @@ export async function approvalRoutes(app: FastifyInstance): Promise<void> {
           where: { id: approval.runId },
           data: { status: 'awaiting_approval' },
         }),
-        app.prisma.task.update({ where: { id: approval.run.taskId }, data: { status: 'awaiting_approval' } }),
+        app.prisma.task.updateMany({ where: taskOfMainRun(approval.run.taskId, approval.runId), data: { status: 'awaiting_approval' } }),
       ]);
       throw serviceUnavailable(
         'QUEUE_UNAVAILABLE',
@@ -155,22 +157,28 @@ export async function approvalRoutes(app: FastifyInstance): Promise<void> {
         where: { id: approval.runId },
         data: {
           status: 'rejected',
-          error: `Tool action "${approval.toolName}" was rejected by ${request.user!.email}. The tool was not executed.`,
+          error: `${describeAction(approval.toolName)} was rejected by ${request.user!.email}. It was not executed.`,
           finishedAt: now,
         },
       });
-      await tx.task.update({ where: { id: approval.run.taskId }, data: { status: 'rejected' } });
+      await tx.task.updateMany({ where: taskOfMainRun(approval.run.taskId, approval.runId), data: { status: 'rejected' } });
       await tx.executionLog.create({
         data: {
           runId: approval.runId,
           level: 'warn',
-          message: `Approval rejected for tool "${approval.toolName}" by ${request.user!.email}. The tool was not executed.`,
+          message: `${describeAction(approval.toolName)} rejected by ${request.user!.email}. It was not executed.`,
           data: { approvalId: approval.id, toolName: approval.toolName, note: body.note || null },
         },
       });
     });
 
-    // No job is published on rejection: the worker never resumes this run.
+    // The rejected run itself is never resumed. A team run must learn that its step has ended.
+    // If the queue is down, the worker's recovery sweep wakes it later.
+    if (approval.run.parentRunId) {
+      await app.publisher
+        .publish({ runId: approval.run.parentRunId, kind: 'resume', attempt: 0, reason: 'step-rejected' })
+        .catch((error: unknown) => app.appLog.warn('Could not wake the team run', { runId: approval.runId, error: String(error) }));
+    }
     const updated = await app.prisma.approvalRequest.findUnique({
       where: { id },
       include: approvalRunInclude,

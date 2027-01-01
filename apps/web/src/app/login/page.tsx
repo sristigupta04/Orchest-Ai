@@ -7,6 +7,11 @@ import { api, errorMessage, getToken, setSession } from '@/lib/api';
 import type { AuthResponse } from '@/lib/types';
 import { Button, cx, Field, Input } from '@/components/ui';
 
+/** An invitation opened before signing in continues after it. */
+function nextPage(): string {
+  return window.sessionStorage.getItem('orchestai.invite') ? '/invite' : '/dashboard';
+}
+
 export default function LoginPage() {
   const router = useRouter();
   const [mode, setMode] = useState<'login' | 'register'>('login');
@@ -18,7 +23,7 @@ export default function LoginPage() {
   const [loading, setLoading] = useState(false);
 
   useEffect(() => {
-    if (getToken()) router.replace('/dashboard');
+    if (getToken()) router.replace(nextPage());
   }, [router]);
 
   const onSubmit = async (event: FormEvent) => {
@@ -44,7 +49,7 @@ export default function LoginPage() {
         auth: false,
       });
       setSession(response.token, response.user);
-      router.replace('/dashboard');
+      router.replace(nextPage());
     } catch (err) {
       setError(errorMessage(err));
     } finally {

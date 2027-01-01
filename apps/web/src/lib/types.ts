@@ -12,6 +12,9 @@ import type {
   ToolInfoDto,
   UserDto,
   WorkerHeartbeatDto,
+  ConnectableProvider,
+  WorkspacePermission,
+  WorkspaceRoleName,
 } from '@orchestai/shared/client';
 
 export type {
@@ -29,6 +32,53 @@ export type {
   UserDto,
   WorkerHeartbeatDto,
 };
+
+export interface WorkspaceDto {
+  id: string;
+  name: string;
+  kind: 'personal' | 'team';
+  role: WorkspaceRoleName;
+  permissions: WorkspacePermission[];
+}
+
+export interface UsageSums {
+  inputTokens: number | null;
+  outputTokens: number | null;
+  reportedCostUsd: number | null;
+  estimatedCostUsd: number | null;
+}
+
+export type ModelUsageDto = UsageSums & { provider: string; model: string; calls: number };
+
+export interface PlanStepDto {
+  id: string;
+  key: string;
+  title: string;
+  instructions: string;
+  expectedOutput: string;
+  dependsOn: string[];
+  agentName: string;
+  status: 'pending' | 'running' | 'completed' | 'failed' | 'skipped';
+  error: string | null;
+  childRun: {
+    id: string;
+    status: RunStatus;
+    startedAt: string | null;
+    finishedAt: string | null;
+    output: { content?: string } | null;
+  } | null;
+}
+
+export interface AiConnectionDto {
+  id: string;
+  provider: ConnectableProvider;
+  label: string;
+  baseUrl: string | null;
+  apiKeyLast4: string;
+  status: string;
+  models: string[];
+  lastTestedAt: string | null;
+}
 
 export interface TaskDto {
   id: string;
@@ -56,42 +106,20 @@ export interface RunDetail extends RunSummaryDto {
     content?: string;
     provider?: string;
     model?: string;
+    partial?: boolean;
     usage?: { inputTokens?: number; outputTokens?: number } | null;
     toolCalls?: Array<{ id: string; name: string; input: Record<string, unknown> }>;
   } | null;
   plan?: unknown;
+  parentRun: { id: string; task: { title: string } } | null;
+  planStep: { title: string } | null;
+  teamPlan: { objective: string; steps: PlanStepDto[] } | null;
+  modelUsage: ModelUsageDto[];
   agent?: { id: string; name: string; provider: string; model: string };
   task?: { id: string; title: string };
   logs: ExecutionLogDto[];
   toolExecutions: ToolExecutionWithApproval[];
   approvals: ApprovalDto[];
-}
-
-export interface ProviderSettingDto {
-  provider: string;
-  label: string;
-  baseUrl: string | null;
-  model: string | null;
-  apiKeyEnv: string | null;
-  enabled: boolean;
-  isDefault: boolean;
-  notes: string;
-}
-
-export interface ProviderStatusItem {
-  name: string;
-  label: string;
-  configured: boolean;
-  baseUrl: string | null;
-  defaultModel: string | null;
-  missing: string[];
-  notes: string;
-}
-
-export interface ProvidersResponse {
-  providers: ProviderStatusItem[];
-  activeRuntimeProvider: string;
-  settings: ProviderSettingDto[];
 }
 
 export interface AuthResponse {

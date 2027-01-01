@@ -3,8 +3,9 @@ import { intEnv } from '../env.js';
 import { createSafeFetch } from '../ssrf.js';
 import { AnthropicProvider, DEFAULT_ANTHROPIC_BASE_URL } from './anthropic.js';
 import { MockProvider } from './mock.js';
-import { OpenAIProvider, DEFAULT_OPENAI_BASE_URL } from './openai.js';
-import type { LlmProvider, ProviderConfigSummary } from './types.js';
+import { PROVIDER_CATALOG, type ConnectableProvider } from '../catalog.js';
+import { OpenAIProvider } from './openai.js';
+import { ProviderError, type LlmProvider, type ProviderConfigSummary } from './types.js';
 
 export * from './types.js';
 export { AnthropicProvider, DEFAULT_ANTHROPIC_BASE_URL, PROVIDER_OUTPUT_TOKEN_CAP } from './anthropic.js';
@@ -13,7 +14,7 @@ export { OpenAIProvider, DEFAULT_OPENAI_BASE_URL } from './openai.js';
 export type { OpenAIProviderOptions } from './openai.js';
 export { MockProvider, MOCK_MODEL } from './mock.js';
 
-export const DEFAULT_LLM_TIMEOUT_MS = 30000;
+export const DEFAULT_LLM_TIMEOUT_MS = 120000;
 
 export type ProviderEnv = Record<string, string | undefined>;
 
@@ -30,11 +31,16 @@ export interface CreateProviderOptions {
   allowLocalEndpoints?: boolean;
 }
 
+/** A provider behind a saved connection can check its key and list its models. */
+export type ConnectedProvider = LlmProvider & { testConnection(): Promise<{ ok: true; models: string[] }> };
+
 /**
  * Builds a provider for a given agent profile configuration.
  * Real providers need a key from the user's connection; there is no env key
  * fallback and no mock fallback.
  */
+export function createProvider(provider: ConnectableProvider, options?: CreateProviderOptions): ConnectedProvider;
+export function createProvider(provider: ProviderName, options?: CreateProviderOptions): LlmProvider;
 export function createProvider(provider: ProviderName, options: CreateProviderOptions = {}): LlmProvider {
   const env = options.env ?? process.env;
   const fetchImpl = options.fetchImpl ?? createSafeFetch({ allowLocal: options.allowLocalEndpoints === true });
@@ -48,10 +54,13 @@ export function createProvider(provider: ProviderName, options: CreateProviderOp
       fetchImpl,
     });
   }
-  if (provider === 'openai') {
+  if (provider !== 'mock') {
+    const baseUrl = options.baseUrl?.trim() || PROVIDER_CATALOG[provider].baseUrl;
+    if (!baseUrl) throw new ProviderError('PROVIDER_BASE_URL_MISSING', 'This connection needs a base URL.');
     return new OpenAIProvider({
+      name: provider,
       apiKey: options.apiKey,
-      baseUrl: options.baseUrl?.trim() || DEFAULT_OPENAI_BASE_URL,
+      baseUrl,
       defaultModel: options.defaultModel,
       timeoutMs,
       fetchImpl,

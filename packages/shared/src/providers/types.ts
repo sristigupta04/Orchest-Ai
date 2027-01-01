@@ -6,6 +6,8 @@ export interface LlmToolCall {
   id: string;
   name: string;
   input: Record<string, unknown>;
+  /** Opaque provider data that must be sent back with the call (Gemini thought signatures). */
+  extra?: Record<string, unknown>;
 }
 
 export interface LlmMessage {
@@ -32,11 +34,17 @@ export interface LlmRequest {
   model: string;
   temperature?: number | null;
   maxTokens?: number;
+  /** Why the call is made. Recorded with usage; the mock provider also uses it to pick a reply. */
+  purpose?: 'agent' | 'plan' | 'summary';
+  /** Names the planner may assign. Only the mock provider reads this. */
+  planAgents?: string[];
 }
 
 export interface LlmUsage {
   inputTokens?: number;
   outputTokens?: number;
+  /** Cost reported by the provider. Never calculated. */
+  costUsd?: number;
 }
 
 export interface LlmResponse {

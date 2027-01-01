@@ -1,10 +1,17 @@
 'use client';
 
 import { useCallback, useEffect, useState, type FormEvent } from 'react';
-import { createAgentSchema, updateAgentSchema } from '@orchestai/shared/client';
+import {
+  AUTO_PROVIDER,
+  CONNECTABLE_PROVIDERS,
+  createAgentSchema,
+  PROVIDER_CATALOG,
+  updateAgentSchema,
+  type ModelChoice,
+} from '@orchestai/shared/client';
 import { api, errorMessage } from '@/lib/api';
 import { formatDate } from '@/lib/format';
-import type { AgentProfileDto, ToolInfoDto } from '@/lib/types';
+import type { AgentProfileDto, AiConnectionDto, ToolInfoDto } from '@/lib/types';
 import {
   Button,
   Card,
@@ -19,13 +26,17 @@ import {
   Select,
   Textarea,
 } from '@/components/ui';
+import { ModelChoices, ModelInput } from '@/components/ModelChoices';
 import { StatusBadge } from '@/components/StatusBadge';
+import { useWorkspace } from '@/components/workspace';
+import { getStoredUser } from '@/lib/api';
 
 interface AgentFormState {
   name: string;
   description: string;
   systemPrompt: string;
-  provider: 'mock' | 'anthropic';
+  provider: AgentProfileDto['provider'];
+  fallbacks: ModelChoice[];
   model: string;
   temperature: string;
   tools: string[];
@@ -38,6 +49,7 @@ const EMPTY_FORM: AgentFormState = {
   systemPrompt: '',
   provider: 'mock',
   model: 'mock-orchestrator',
+  fallbacks: [],
   temperature: '',
   tools: [],
   enabled: true,
@@ -49,6 +61,10 @@ const DEFAULT_PROMPT =
 export default function AgentsPage() {
   const [agents, setAgents] = useState<AgentProfileDto[] | null>(null);
   const [tools, setTools] = useState<ToolInfoDto[]>([]);
+  const [connections, setConnections] = useState<AiConnectionDto[]>([]);
+  const { can } = useWorkspace();
+  const canWrite = can('agents.write');
+  const isPlatformAdmin = getStoredUser()?.role === 'admin';
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [actionError, setActionError] = useState<string | null>(null);
@@ -66,10 +82,12 @@ export default function AgentsPage() {
 
   const load = useCallback(async () => {
     try {
-      const [agentsResponse, toolsResponse] = await Promise.all([
+      const [agentsResponse, toolsResponse, connectionsResponse] = await Promise.all([
         api<{ agents: AgentProfileDto[] }>('/agents'),
         api<{ tools: ToolInfoDto[] }>('/tools'),
+        api<{ connections: AiConnectionDto[] }>('/ai-connections'),
       ]);
+      setConnections(connectionsResponse.connections);
       setAgents(agentsResponse.agents);
       setTools(toolsResponse.tools);
       setError(null);
@@ -98,8 +116,9 @@ export default function AgentsPage() {
       name: agent.name,
       description: agent.description,
       systemPrompt: agent.systemPrompt,
-      provider: agent.provider === 'anthropic' ? 'anthropic' : 'mock',
+      provider: agent.provider,
       model: agent.model,
+      fallbacks: agent.fallbacks,
       temperature: agent.temperature === null || agent.temperature === undefined ? '' : String(agent.temperature),
       tools: [...agent.tools],
       enabled: agent.enabled,
@@ -107,6 +126,12 @@ export default function AgentsPage() {
     setFieldErrors({});
     setFormError(null);
     setFormOpen(true);
+  };
+
+  const openDuplicate = (agent: AgentProfileDto) => {
+    openEdit(agent);
+    setEditing(null);
+    setForm((current) => ({ ...current, name: `${agent.name} copy`.slice(0, 80) }));
   };
 
   const toggleTool = (name: string) => {
@@ -128,7 +153,8 @@ export default function AgentsPage() {
       description: form.description,
       systemPrompt: form.systemPrompt,
       provider: form.provider,
-      model: form.model,
+      model: form.provider === AUTO_PROVIDER ? AUTO_PROVIDER : form.model,
+      fallbacks: form.provider === AUTO_PROVIDER || form.provider === 'mock' ? [] : form.fallbacks,
       temperature: temperatureValue,
       tools: form.tools,
       enabled: form.enabled,
@@ -190,7 +216,7 @@ export default function AgentsPage() {
       <PageHeader
         title="Agents"
         description="Agent profiles define the system instructions, model provider and the tools an agent may use."
-        actions={<Button onClick={openCreate}>New agent</Button>}
+        actions={canWrite && <Button onClick={openCreate}>New agent</Button>}
       />
 
       {error && (
@@ -211,7 +237,7 @@ export default function AgentsPage() {
           <EmptyState
             title="No agents yet"
             description="Create an agent profile to start running tasks."
-            action={<Button onClick={openCreate}>Create an agent</Button>}
+            action={canWrite && <Button onClick={openCreate}>Create an agent</Button>}
           />
         </Card>
       ) : (
@@ -223,6 +249,7 @@ export default function AgentsPage() {
                   <div className="flex flex-wrap items-center gap-2">
                     <h2 className="text-base font-semibold text-slate-900">{agent.name}</h2>
                     <StatusBadge status={agent.enabled ? 'enabled' : 'disabled'} />
+                    {!agent.workspaceId && <span className="text-xs text-slate-500">Built-in</span>}
                   </div>
                   <p className="mt-1 text-sm text-slate-600">{agent.description || 'No description.'}</p>
                 </div>
@@ -232,13 +259,19 @@ export default function AgentsPage() {
                 <div className="rounded-lg bg-slate-50 px-3 py-2">
                   <dt className="text-xs text-slate-500">Provider</dt>
                   <dd className="mt-0.5 font-medium text-slate-800">
-                    {agent.provider}
-                    {agent.provider === 'anthropic' ? ' (real provider)' : ' (local)'}
+                    {agent.provider === 'auto'
+                      ? 'Automatic'
+                      : agent.provider === 'mock'
+                        ? 'Mock (test only)'
+                        : PROVIDER_CATALOG[agent.provider].label}
                   </dd>
                 </div>
                 <div className="rounded-lg bg-slate-50 px-3 py-2">
                   <dt className="text-xs text-slate-500">Model</dt>
-                  <dd className="mt-0.5 truncate font-mono text-xs font-medium text-slate-800">{agent.model}</dd>
+                  <dd className="mt-0.5 truncate font-mono text-xs font-medium text-slate-800">
+                    {agent.provider === 'auto' ? 'Chosen per task' : agent.model}
+                    {agent.fallbacks.length > 0 && ` + ${agent.fallbacks.length} fallback`}
+                  </dd>
                 </div>
               </dl>
 
@@ -272,6 +305,13 @@ export default function AgentsPage() {
               <div className="mt-4 flex flex-wrap items-center justify-between gap-2 border-t border-slate-100 pt-4">
                 <span className="text-xs text-slate-400">Updated {formatDate(agent.updatedAt)}</span>
                 <div className="flex items-center gap-1.5">
+                  {canWrite && (
+                    <Button variant="ghost" size="sm" onClick={() => openDuplicate(agent)}>
+                      Duplicate
+                    </Button>
+                  )}
+                  {(agent.workspaceId ? canWrite : isPlatformAdmin) && (
+                    <>
                   <Button variant="ghost" size="sm" onClick={() => void toggleEnabled(agent)}>
                     {agent.enabled ? 'Disable' : 'Enable'}
                   </Button>
@@ -289,6 +329,8 @@ export default function AgentsPage() {
                   >
                     Delete
                   </Button>
+                    </>
+                  )}
                 </div>
               </div>
             </Card>
@@ -349,31 +391,38 @@ export default function AgentsPage() {
                 id="agent-provider"
                 value={form.provider}
                 onChange={(event) => {
-                  const provider = event.target.value === 'anthropic' ? 'anthropic' : 'mock';
-                  setForm({
-                    ...form,
-                    provider,
-                    model: provider === 'mock' && form.model === 'mock-orchestrator' ? 'mock-orchestrator' : form.model,
-                  });
+                  const provider = event.target.value as AgentFormState['provider'];
+                  setForm({ ...form, provider, model: provider === 'mock' ? 'mock-orchestrator' : provider === form.provider ? form.model : '' });
                 }}
               >
-                <option value="mock">mock (local, no credentials)</option>
-                <option value="anthropic">anthropic (real provider)</option>
+                <option value={AUTO_PROVIDER}>Automatic (workspace routing)</option>
+                {CONNECTABLE_PROVIDERS.map((provider) => (
+                  <option key={provider} value={provider}>
+                    {PROVIDER_CATALOG[provider].label}
+                    {connections.some((connection) => connection.provider === provider) ? '' : ' (not connected)'}
+                  </option>
+                ))}
+                <option value="mock">Mock (test only, no real AI)</option>
               </Select>
             </Field>
-            <Field
-              label="Model"
-              htmlFor="agent-model"
-              error={fieldErrors.model}
-              hint={form.provider === 'mock' ? 'Use mock-orchestrator for the mock provider.' : 'Set the model name for the Anthropic-compatible API.'}
-            >
-              <Input
-                id="agent-model"
-                value={form.model}
-                onChange={(event) => setForm({ ...form, model: event.target.value })}
-                placeholder="mock-orchestrator"
-              />
-            </Field>
+            {form.provider === AUTO_PROVIDER ? (
+              <p className="self-center text-xs text-slate-500">The model is chosen for each task from the routes on the Models page.</p>
+            ) : (
+              <Field
+                label="Model"
+                htmlFor="agent-model"
+                error={fieldErrors.model}
+                hint={form.provider === 'mock' ? 'Gives fixed test answers.' : 'Suggestions come from your last connection test.'}
+              >
+                <ModelInput
+                  id="agent-model"
+                  provider={form.provider}
+                  value={form.model}
+                  onChange={(model) => setForm({ ...form, model })}
+                  connections={connections}
+                />
+              </Field>
+            )}
             <Field label="Temperature (optional)" htmlFor="agent-temperature" error={fieldErrors.temperature}>
               <Input
                 id="agent-temperature"
@@ -387,6 +436,21 @@ export default function AgentsPage() {
               />
             </Field>
           </div>
+
+          {form.provider !== AUTO_PROVIDER && form.provider !== 'mock' && (
+            <div>
+              <p className="text-sm font-medium text-slate-700">Fallback models (optional)</p>
+              <p className="mb-2 mt-0.5 text-xs text-slate-500">Tried in order when the main model fails.</p>
+              <ModelChoices
+                id="agent-fallback"
+                choices={form.fallbacks}
+                onChange={(fallbacks) => setForm({ ...form, fallbacks })}
+                connections={connections}
+                max={3}
+                addLabel="Add fallback"
+              />
+            </div>
+          )}
 
           <div>
             <p className="text-sm font-medium text-slate-700">Available tools</p>

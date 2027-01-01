@@ -1,5 +1,5 @@
 import type { FastifyInstance } from 'fastify';
-import { createAiConnectionSchema, idParamSchema, ProviderError } from '@orchestai/shared';
+import { createAiConnectionSchema, idParamSchema, PROVIDER_CATALOG, ProviderError } from '@orchestai/shared';
 import { parseInput } from '../lib/parse.js';
 import { badRequest, notFound } from '../errors.js';
 import {
@@ -8,12 +8,6 @@ import {
   encryptConnectionSecret,
   shapeConnection,
 } from '../services/ai-connections.js';
-
-function defaultBaseUrl(provider: string): string | null {
-  if (provider === 'anthropic') return 'https://api.anthropic.com';
-  if (provider === 'openai') return 'https://api.openai.com/v1';
-  return null;
-}
 
 export async function aiConnectionRoutes(app: FastifyInstance): Promise<void> {
   app.get('/ai-connections', { preHandler: app.authenticate }, async (request) => {
@@ -29,7 +23,8 @@ export async function aiConnectionRoutes(app: FastifyInstance): Promise<void> {
     const userId = request.user!.id;
     const ciphertext = encryptConnectionSecret(body.apiKey, app.config);
     const last4 = connectionKeyLast4(body.apiKey);
-    const baseUrl = body.baseUrl && body.baseUrl.length > 0 ? body.baseUrl : defaultBaseUrl(body.provider);
+    const baseUrl = body.baseUrl && body.baseUrl.length > 0 ? body.baseUrl : PROVIDER_CATALOG[body.provider].baseUrl;
+    if (!baseUrl) throw badRequest('BASE_URL_REQUIRED', 'Enter the base URL of this service');
     const connection = await app.prisma.aiProviderConnection.upsert({
       where: { userId_provider: { userId, provider: body.provider } },
       create: {
@@ -49,6 +44,8 @@ export async function aiConnectionRoutes(app: FastifyInstance): Promise<void> {
         apiKeyLast4: last4,
         defaultModel: body.defaultModel || null,
         status: 'untested',
+        models: [],
+        lastTestedAt: null,
       },
     });
     app.appLog.info('AI provider connection saved', { connectionId: connection.id, userId, provider: connection.provider });
@@ -66,11 +63,11 @@ export async function aiConnectionRoutes(app: FastifyInstance): Promise<void> {
       const result = await provider.testConnection();
       const updated = await app.prisma.aiProviderConnection.update({
         where: { id: connection.id },
-        data: { status: 'ok' },
+        data: { status: 'ok', models: result.models.slice(0, 500), lastTestedAt: new Date() },
       });
       return { ok: true, models: result.models, connection: shapeConnection(updated) };
     } catch (error) {
-      await app.prisma.aiProviderConnection.update({ where: { id: connection.id }, data: { status: 'error' } });
+      await app.prisma.aiProviderConnection.update({ where: { id: connection.id }, data: { status: 'error', lastTestedAt: new Date() } });
       if (error instanceof ProviderError) {
         throw badRequest(
           error.code === 'SSRF_BLOCKED' ? 'SSRF_BLOCKED' : 'PROVIDER_TEST_FAILED',

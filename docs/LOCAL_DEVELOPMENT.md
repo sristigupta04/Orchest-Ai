@@ -44,7 +44,7 @@ Use `npm run setup -- --skip-infra` when PostgreSQL and RabbitMQ are already run
 | `ANTHROPIC_MODEL` | empty | Optional fallback model; normally set per agent profile |
 | `TAVILY_API_KEY` | empty | Enables real `web_search`; without it the tool reports "not configured" |
 | `TAVILY_API_URL` / `TAVILY_TIMEOUT_MS` | `https://api.tavily.com` / `15000` | |
-| `WORKER_ID` / `WORKER_CONCURRENCY` / `WORKER_HEARTBEAT_MS` | `worker-1` / `1` / `5000` | |
+| `WORKER_ID` / `WORKER_CONCURRENCY` / `WORKER_HEARTBEAT_MS` | `worker-1` / `3` / `5000` | |
 | `RETRY_DELAY_MS` / `MAX_JOB_ATTEMPTS` | `5000` / `3` | Retry queue TTL and maximum attempts |
 | `LLM_TIMEOUT_MS` | `30000` | Optional; provider request timeout (shared default) |
 

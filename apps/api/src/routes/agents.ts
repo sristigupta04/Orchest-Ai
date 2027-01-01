@@ -56,6 +56,7 @@ export async function agentRoutes(app: FastifyInstance): Promise<void> {
       const agent = await app.prisma.agentProfile.create({
         data: {
           workspaceId: workspace.id,
+          fallbacks: body.fallbacks,
           name: body.name,
           description: body.description,
           systemPrompt: body.systemPrompt,

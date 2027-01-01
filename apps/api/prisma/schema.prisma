@@ -60,6 +60,95 @@ model User {
   memberships        WorkspaceMember[]
 }
 
+/// One row per model call, including failed calls.
+model UsageRecord {
+  id               String    @id @default(cuid())
+  workspaceId      String
+  workspace        Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  userId           String
+  projectId        String
+  agentId          String
+  runId            String
+  provider         String
+  model            String
+  purpose          String
+  inputTokens      Int       @default(0)
+  outputTokens     Int       @default(0)
+  latencyMs        Int
+  ok               Boolean
+  errorCode        String?
+  /// Cost returned by the provider itself.
+  reportedCostUsd  Float?
+  /// Cost calculated from a price the workspace entered. Null when no price is known.
+  estimatedCostUsd Float?
+  createdAt        DateTime  @default(now())
+
+  @@index([workspaceId, createdAt])
+  @@index([userId, provider, createdAt])
+  @@index([runId])
+}
+
+/// Ordered models for a kind of task. Used by agents whose provider is "auto".
+model ModelRoute {
+  workspaceId String
+  workspace   Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  taskClass   String
+  position    Int
+  provider    String
+  model       String
+
+  @@id([workspaceId, taskClass, position])
+}
+
+model ModelPrice {
+  workspaceId          String
+  workspace            Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  provider             String
+  model                String
+  inputUsdPerMillion   Float
+  outputUsdPerMillion  Float
+
+  @@id([workspaceId, provider, model])
+}
+
+enum PlanStepStatus {
+  pending
+  running
+  completed
+  failed
+  skipped
+}
+
+/// The plan of one team run.
+model ExecutionPlan {
+  id        String     @id @default(cuid())
+  runId     String     @unique
+  run       AgentRun   @relation("TeamPlan", fields: [runId], references: [id], onDelete: Cascade)
+  objective String
+  steps     PlanStep[]
+  createdAt DateTime   @default(now())
+}
+
+model PlanStep {
+  id             String         @id @default(cuid())
+  planId         String
+  plan           ExecutionPlan  @relation(fields: [planId], references: [id], onDelete: Cascade)
+  position       Int
+  key            String
+  title          String
+  instructions   String
+  expectedOutput String         @default("")
+  dependsOn      String[]       @default([])
+  agentId        String
+  agentName      String
+  status         PlanStepStatus @default(pending)
+  error          String?
+  childRunId     String?        @unique
+  childRun       AgentRun?      @relation("StepRun", fields: [childRunId], references: [id], onDelete: SetNull)
+
+  @@unique([planId, key])
+}
+
 enum WorkspaceKind {
   personal
   team
@@ -85,6 +174,12 @@ model Workspace {
   agents       AgentProfile[]
   toolPolicies WorkspaceToolPolicy[]
   auditEvents  AuditEvent[]
+  usage        UsageRecord[]
+  modelRoutes  ModelRoute[]
+  modelPrices  ModelPrice[]
+  /// Budgets reset on the first day of each month (UTC). Null means no limit.
+  monthlyTokenLimit   Int?
+  monthlyCostLimitUsd Float?
 }
 
 model WorkspaceMember {
@@ -177,6 +272,8 @@ model AgentProfile {
   model        String   @default("mock-orchestrator")
   temperature  Float?
   tools        String[] @default([])
+  /// Ordered [{ provider, model }] to try when the main model fails.
+  fallbacks    Json     @default("[]")
   enabled      Boolean  @default(true)
   createdAt    DateTime @default(now())
   updatedAt    DateTime @updatedAt
@@ -232,6 +329,10 @@ model AgentRun {
   parentRunId     String?
   parentRun       AgentRun?       @relation("ChildRuns", fields: [parentRunId], references: [id], onDelete: Cascade)
   childRuns       AgentRun[]      @relation("ChildRuns")
+  /// "agent" runs one agent. "team" plans the work and starts child runs.
+  kind            String          @default("agent")
+  teamPlan        ExecutionPlan?  @relation("TeamPlan")
+  planStep        PlanStep?       @relation("StepRun")
   /// Held by the worker that is processing the run. Expires if that worker dies.
   leaseOwner      String?
   leaseExpiresAt  DateTime?
@@ -346,6 +447,9 @@ model AiProviderConnection {
   apiKeyLast4      String
   defaultModel     String?
   status           String   @default("untested")
+  /// Model names returned by the provider at the last successful test.
+  models           String[] @default([])
+  lastTestedAt     DateTime?
   createdAt        DateTime @default(now())
   updatedAt        DateTime @updatedAt
 

@@ -1,4 +1,7 @@
 import { z } from 'zod';
+import { CONNECTABLE_PROVIDERS, type ConnectableProvider } from './catalog.js';
+import { AUTO_PROVIDER, TASK_CLASSES } from './routing.js';
+import { PROVIDER_NAMES } from './status.js';
 import { WORKSPACE_ROLES } from './rbac.js';
 
 /** Shared validation schemas used by the API and the frontend forms. */
@@ -56,9 +59,12 @@ export const updateProjectSchema = z
   })
   .refine((value) => Object.keys(value).length > 0, { message: 'Provide at least one field to update' });
 
-export const providerNameSchema = z.enum(['mock', 'anthropic', 'openai']);
+export const providerNameSchema = z.enum(PROVIDER_NAMES);
+const agentProviderSchema = z.enum([...PROVIDER_NAMES, AUTO_PROVIDER]);
+const modelNameSchema = z.string().trim().min(1, 'Model is required').max(120);
+export const modelChoiceSchema = z.object({ provider: providerNameSchema, model: modelNameSchema });
 
-export const aiConnectionProviderSchema = z.enum(['anthropic', 'openai']);
+export const aiConnectionProviderSchema = z.enum(CONNECTABLE_PROVIDERS as [ConnectableProvider, ...ConnectableProvider[]]);
 
 export const createAiConnectionSchema = z.object({
   provider: aiConnectionProviderSchema,
@@ -80,7 +86,8 @@ export const createAgentSchema = z.object({
   name: z.string().trim().min(2, 'Name must be at least 2 characters').max(80),
   description: z.string().trim().max(2000).optional().default(''),
   systemPrompt: z.string().trim().min(1, 'System instructions are required').max(8000),
-  provider: providerNameSchema,
+  provider: agentProviderSchema,
+  fallbacks: z.array(modelChoiceSchema).max(3).optional().default([]),
   model: z.string().trim().min(1, 'Model is required').max(120),
   temperature: z.number().min(0).max(2).nullable().optional(),
   tools: z
@@ -96,7 +103,8 @@ export const updateAgentSchema = z
     name: z.string().trim().min(2, 'Name must be at least 2 characters').max(80).optional(),
     description: z.string().trim().max(2000).optional(),
     systemPrompt: z.string().trim().min(1, 'System instructions are required').max(8000).optional(),
-    provider: providerNameSchema.optional(),
+    provider: agentProviderSchema.optional(),
+    fallbacks: z.array(modelChoiceSchema).max(3).optional(),
     model: z.string().trim().min(1, 'Model is required').max(120).optional(),
     temperature: z.number().min(0).max(2).nullable().optional(),
     tools: z
@@ -113,6 +121,10 @@ export const createTaskSchema = z.object({
   description: z.string().trim().min(1, 'Instructions are required').max(8000),
   agentId: z.string().min(1).max(64).optional(),
   input: z.record(z.unknown()).optional(),
+  /** "team" makes a plan, waits for its approval, then runs several agents. */
+  mode: z.enum(['single', 'team']).optional().default('single'),
+  /** Agents the planner may use. All enabled agents when empty. */
+  teamAgentIds: z.array(z.string().min(1).max(64)).max(12).optional().default([]),
 });
 
 export const approvalDecisionSchema = z.object({
@@ -158,3 +170,29 @@ export const acceptInvitationSchema = z.object({ token: z.string().trim().min(20
 export const toolPolicySchema = z
   .object({ blocked: z.boolean().optional(), requireApproval: z.boolean().optional() })
   .refine((value) => Object.keys(value).length > 0, { message: 'Provide at least one field to update' });
+
+export const modelRoutesSchema = z.object({
+  routes: z
+    .array(z.object({ taskClass: z.enum(TASK_CLASSES), choices: z.array(modelChoiceSchema).max(5) }))
+    .max(TASK_CLASSES.length)
+    .refine((routes) => new Set(routes.map((route) => route.taskClass)).size === routes.length, {
+      message: 'List each kind of task once',
+    }),
+});
+export const modelPricesSchema = z.object({
+  prices: z
+    .array(
+      modelChoiceSchema.extend({
+        inputUsdPerMillion: z.number().min(0).max(10000),
+        outputUsdPerMillion: z.number().min(0).max(10000),
+      }),
+    )
+    .max(100)
+    .refine((prices) => new Set(prices.map((price) => `${price.provider}/${price.model}`)).size === prices.length, {
+      message: 'List each model once',
+    }),
+});
+export const budgetSchema = z.object({
+  monthlyTokenLimit: z.number().int().min(1).max(2_000_000_000).nullable(),
+  monthlyCostLimitUsd: z.number().positive().max(1_000_000).nullable(),
+});

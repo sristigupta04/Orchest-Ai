@@ -52,10 +52,31 @@ export async function runRoutes(app: FastifyInstance): Promise<void> {
         logs: { orderBy: { createdAt: 'asc' }, take: 500 },
         toolExecutions: { orderBy: { createdAt: 'asc' }, include: { approval: true } },
         approvals: { orderBy: { createdAt: 'asc' } },
+        parentRun: { select: { id: true, task: { select: { title: true } } } },
+        planStep: { select: { title: true } },
+        teamPlan: {
+          include: {
+            steps: {
+              orderBy: { position: 'asc' },
+              include: { childRun: { select: { id: true, status: true, startedAt: true, finishedAt: true, output: true } } },
+            },
+          },
+        },
       },
     });
     if (!run) throw notFound('Run');
-    return { run: shapeRun(run) };
+    const usage = await app.prisma.usageRecord.groupBy({
+      by: ['provider', 'model'],
+      where: { runId: { in: [id, ...(run.teamPlan?.steps.flatMap((step) => step.childRunId ?? []) ?? [])] } },
+      _sum: { inputTokens: true, outputTokens: true, reportedCostUsd: true, estimatedCostUsd: true },
+      _count: { _all: true },
+    });
+    return {
+      run: {
+        ...shapeRun(run),
+        modelUsage: usage.map((row) => ({ provider: row.provider, model: row.model, calls: row._count._all, ...row._sum })),
+      },
+    };
   });
 
   app.get('/runs/:id/logs', { preHandler: app.authenticate }, async (request) => {
@@ -83,6 +104,9 @@ export async function runRoutes(app: FastifyInstance): Promise<void> {
     await requireRun(app, userId, id, 'runs.cancel');
     const run = await findOwnedRun(app, userId, id);
     if (!run) throw notFound('Run');
+    if (run.parentRunId) {
+      throw conflict('STEP_OF_TEAM_RUN', 'This is one step of a team run. Cancel the team run instead.');
+    }
     const status = run.status as RunStatus;
     if (isTerminalRunStatus(status)) {
       throw conflict('RUN_ALREADY_FINISHED', `This run is already ${status} and cannot be cancelled`);
@@ -125,6 +149,13 @@ export async function runRoutes(app: FastifyInstance): Promise<void> {
           },
         }),
       ]);
+      // A team run has no job while it waits for its steps, so wake it. If the queue is down,
+      // the worker's recovery sweep picks the cancellation up later.
+      if (run.kind === 'team') {
+        await app.publisher
+          .publish({ runId: id, kind: 'resume', attempt: 0, reason: 'cancel-requested' })
+          .catch((error: unknown) => app.appLog.warn('Could not wake a cancelled team run', { runId: id, error: String(error) }));
+      }
     }
 
     const updated = await findOwnedRun(app, userId, id);

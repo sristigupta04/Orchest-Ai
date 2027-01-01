@@ -6,3 +6,6 @@ export * from './status.js';
 export * from './schemas.js';
 export * from './types.js';
 export * from './rbac.js';
+export * from './catalog.js';
+export * from './routing.js';
+export * from './plan.js';

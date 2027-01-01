@@ -21,6 +21,7 @@ import { providerRoutes } from './routes/providers.js';
 import { systemRoutes } from './routes/system.js';
 import { aiConnectionRoutes } from './routes/ai-connections.js';
 import { githubRoutes } from './routes/github.js';
+import { modelRoutes } from './routes/models.js';
 import { workspaceRoutes } from './routes/workspaces.js';
 import { createSafeFetch } from '@orchestai/shared/node';
 
@@ -146,6 +147,7 @@ export async function buildApp(options: BuildAppOptions): Promise<FastifyInstanc
   await app.register(authRoutes);
   await app.register(dashboardRoutes);
   await app.register(workspaceRoutes);
+  await app.register(modelRoutes);
   await app.register(projectRoutes);
   await app.register(agentRoutes);
   await app.register(taskRoutes);

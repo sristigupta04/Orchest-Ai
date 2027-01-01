@@ -5,7 +5,8 @@ import { usePathname, useRouter } from 'next/navigation';
 import { useEffect, useState, type ReactNode } from 'react';
 import { api, clearSession, getStoredUser, getToken } from '@/lib/api';
 import type { UserDto } from '@/lib/types';
-import { cx, Spinner } from './ui';
+import { cx, ErrorBanner, Spinner } from './ui';
+import { useWorkspace, WorkspaceProvider, WorkspaceSwitcher } from './workspace';
 
 interface NavItem {
   href: string;
@@ -29,6 +30,9 @@ const NAV_ITEMS: NavItem[] = [
   { href: '/runs', label: 'Agent runs', icon: <Icon path="M3 12h4l2.5-7 5 14 2.5-7h4" /> },
   { href: '/approvals', label: 'Approvals', icon: <Icon path="M9 12l2 2 4-4m6 2a9 9 0 1 1-18 0 9 9 0 0 1 18 0Z" /> },
   { href: '/tools', label: 'Tool registry', icon: <Icon path="M14.7 6.3a4 4 0 0 0-5.4 5.4L4 17l3 3 5.3-5.3a4 4 0 0 0 5.4-5.4l-2.5 2.5-2.4-.6-.6-2.4 2.5-2.5Z" /> },
+  { href: '/models', label: 'Models', icon: <Icon path="M12 3l8 4.5v9L12 21l-8-4.5v-9L12 3Zm0 9l8-4.5M12 12v9M12 12L4 7.5" /> },
+  { href: '/usage', label: 'Usage', icon: <Icon path="M5 20V10m7 10V4m7 16v-7" /> },
+  { href: '/workspace', label: 'Workspace', icon: <Icon path="M16 20v-1.5a3.5 3.5 0 0 0-3.5-3.5h-5A3.5 3.5 0 0 0 4 18.5V20m6-9a3.5 3.5 0 1 0 0-7 3.5 3.5 0 0 0 0 7Zm10 9v-1.5a3.5 3.5 0 0 0-2.5-3.4M15 4.2a3.5 3.5 0 0 1 0 6.6" /> },
   { href: '/settings', label: 'Settings', icon: <Icon path="M12 15a3 3 0 1 0 0-6 3 3 0 0 0 0 6Zm8-3a8 8 0 0 1-.1 1.2l2 1.5-2 3.4-2.3-.9a8 8 0 0 1-2.1 1.2L15 21h-4l-.5-2.6a8 8 0 0 1-2.1-1.2l-2.3.9-2-3.4 2-1.5A8 8 0 0 1 6 12a8 8 0 0 1 .1-1.2l-2-1.5 2-3.4 2.3.9a8 8 0 0 1 2.1-1.2L11 3h4l.5 2.6a8 8 0 0 1 2.1 1.2l2.3-.9 2 3.4-2 1.5c.1.4.1.8.1 1.2Z" /> },
   { href: '/system', label: 'System status', icon: <Icon path="M4 5h16v6H4V5Zm0 8h16v6H4v-6ZM8 8h.01M8 16h.01" /> },
 ];
@@ -40,6 +44,15 @@ function isActive(pathname: string, href: string): boolean {
 }
 
 export function AppShell({ children }: { children: ReactNode }) {
+  return (
+    <WorkspaceProvider>
+      <Shell>{children}</Shell>
+    </WorkspaceProvider>
+  );
+}
+
+function Shell({ children }: { children: ReactNode }) {
+  const { workspace, error: workspaceError, reload: reloadWorkspaces } = useWorkspace();
   const pathname = usePathname();
   const router = useRouter();
   const [ready, setReady] = useState(false);
@@ -57,14 +70,15 @@ export function AppShell({ children }: { children: ReactNode }) {
     api<{ user: UserDto }>('/auth/me')
       .then((response) => setUser(response.user))
       .catch(() => undefined);
-  }, [router]);
+    void reloadWorkspaces();
+  }, [router, reloadWorkspaces]);
 
   useEffect(() => {
     setSidebarOpen(false);
   }, [pathname]);
 
   useEffect(() => {
-    if (!ready) return;
+    if (!ready || !workspace) return;
     let active = true;
     const load = () => {
       api<{ approvals: unknown[] }>('/approvals?status=pending&limit=50')
@@ -79,17 +93,21 @@ export function AppShell({ children }: { children: ReactNode }) {
       active = false;
       clearInterval(timer);
     };
-  }, [ready, pathname]);
+  }, [ready, pathname, workspace]);
 
   const signOut = () => {
     clearSession();
     router.replace('/login');
   };
 
-  if (!ready) {
+  if (!ready || !workspace) {
     return (
-      <div className="flex min-h-screen items-center justify-center">
-        <Spinner className="h-6 w-6 text-ocean-600" />
+      <div className="flex min-h-screen items-center justify-center p-6">
+        {workspaceError ? (
+          <ErrorBanner message={workspaceError} onRetry={() => void reloadWorkspaces()} />
+        ) : (
+          <Spinner className="h-6 w-6 text-ocean-600" />
+        )}
       </div>
     );
   }
@@ -124,6 +142,8 @@ export function AppShell({ children }: { children: ReactNode }) {
           </span>
           <span className="text-base font-semibold tracking-tight text-slate-900">OrchestAI</span>
         </Link>
+
+        <WorkspaceSwitcher />
 
         <nav className="flex-1 space-y-0.5 overflow-y-auto px-3 pb-4" aria-label="Main navigation">
           {NAV_ITEMS.map((item) => {
@@ -198,7 +218,7 @@ export function AppShell({ children }: { children: ReactNode }) {
           </Link>
         </header>
 
-        <main className="mx-auto w-full max-w-7xl flex-1 px-4 py-6 sm:px-6 lg:px-8 lg:py-8">{children}</main>
+        <main key={workspace.id} className="mx-auto w-full max-w-7xl flex-1 px-4 py-6 sm:px-6 lg:px-8 lg:py-8">{children}</main>
       </div>
     </div>
   );

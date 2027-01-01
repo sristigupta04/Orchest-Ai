@@ -1,3 +1,4 @@
+import type { ProviderName } from '../status.js';
 import { createSafeFetch, SsrfError } from '../ssrf.js';
 import type {
   CompleteOptions,
@@ -13,6 +14,8 @@ import { ProviderError } from './types.js';
 export const DEFAULT_OPENAI_BASE_URL = 'https://api.openai.com/v1';
 
 export interface OpenAIProviderOptions {
+  /** Name recorded for this OpenAI-compatible service. */
+  name?: Exclude<ProviderName, 'mock' | 'anthropic'>;
   apiKey?: string;
   baseUrl?: string;
   defaultModel?: string;
@@ -24,7 +27,7 @@ export interface OpenAIProviderOptions {
 interface OpenAIMessage {
   role: 'system' | 'user' | 'assistant' | 'tool';
   content: string | null;
-  tool_calls?: Array<{ id: string; type: 'function'; function: { name: string; arguments: string } }>;
+  tool_calls?: Array<{ id: string; type: 'function'; function: { name: string; arguments: string }; extra_content?: unknown }>;
   tool_call_id?: string;
 }
 
@@ -34,13 +37,17 @@ interface OpenAIResponseBody {
     finish_reason?: string;
     message?: {
       content?: string | null;
-      tool_calls?: Array<{ id?: string; function?: { name?: string; arguments?: string } }>;
+      tool_calls?: Array<{
+        id?: string;
+        function?: { name?: string; arguments?: string };
+        extra_content?: Record<string, unknown>;
+      }>;
     };
   }>;
-  usage?: { prompt_tokens?: number; completion_tokens?: number };
+  usage?: { prompt_tokens?: number; completion_tokens?: number; cost?: number };
 }
 
-function toOpenAIMessages(system: string, messages: LlmMessage[]): OpenAIMessage[] {
+function toOpenAIMessages(system: string, messages: LlmMessage[], keepExtra: boolean): OpenAIMessage[] {
   const output: OpenAIMessage[] = [];
   if (system) output.push({ role: 'system', content: system });
   for (const message of messages) {
@@ -54,6 +61,7 @@ function toOpenAIMessages(system: string, messages: LlmMessage[]): OpenAIMessage
                 id: call.id,
                 type: 'function' as const,
                 function: { name: call.name, arguments: JSON.stringify(call.input ?? {}) },
+                ...(keepExtra && call.extra ? { extra_content: call.extra } : {}),
               })),
             }
           : {}),
@@ -71,7 +79,7 @@ function toOpenAIMessages(system: string, messages: LlmMessage[]): OpenAIMessage
 
 /** Adapter for OpenAI-compatible Chat Completions APIs. Key is per connection, never from env. */
 export class OpenAIProvider implements LlmProvider {
-  readonly name = 'openai' as const;
+  readonly name: Exclude<ProviderName, 'mock' | 'anthropic'>;
   private readonly apiKey?: string;
   private readonly baseUrl: string;
   private readonly defaultModel?: string;
@@ -79,6 +87,7 @@ export class OpenAIProvider implements LlmProvider {
   private readonly fetchImpl: typeof fetch;
 
   constructor(options: OpenAIProviderOptions) {
+    this.name = options.name ?? 'openai';
     this.apiKey = options.apiKey?.trim() || undefined;
     this.baseUrl = (options.baseUrl?.trim() || DEFAULT_OPENAI_BASE_URL).replace(/\/+$/, '');
     this.defaultModel = options.defaultModel?.trim() || undefined;
@@ -92,7 +101,7 @@ export class OpenAIProvider implements LlmProvider {
 
   configSummary(): ProviderConfigSummary {
     return {
-      name: 'openai',
+      name: this.name,
       label: 'OpenAI-compatible Chat Completions API',
       configured: this.isConfigured(),
       baseUrl: this.baseUrl,
@@ -106,21 +115,22 @@ export class OpenAIProvider implements LlmProvider {
 
   async complete(request: LlmRequest, options?: CompleteOptions): Promise<LlmResponse> {
     if (!this.apiKey) {
-      throw new ProviderError('PROVIDER_NOT_CONFIGURED', 'The openai provider connection has no API key.', {
+      throw new ProviderError('PROVIDER_NOT_CONFIGURED', `The ${this.name} provider connection has no API key.`, {
         retryable: false,
       });
     }
     const model = request.model?.trim() || this.defaultModel;
     if (!model) {
-      throw new ProviderError('PROVIDER_MODEL_MISSING', 'No model configured for the openai provider.', {
+      throw new ProviderError('PROVIDER_MODEL_MISSING', `No model configured for the ${this.name} provider.`, {
         retryable: false,
       });
     }
     const body: Record<string, unknown> = {
       model,
-      max_tokens: request.maxTokens ?? 4096,
-      messages: toOpenAIMessages(request.system, request.messages),
+      messages: toOpenAIMessages(request.system, request.messages, this.name === 'gemini'),
     };
+    // OpenAI's newer models reject max_tokens; most compatible services only know max_tokens.
+    body[this.baseUrl === DEFAULT_OPENAI_BASE_URL ? 'max_completion_tokens' : 'max_tokens'] = request.maxTokens ?? 4096;
     if (request.tools && request.tools.length > 0) {
       body.tools = request.tools.map((tool) => ({
         type: 'function',
@@ -185,7 +195,7 @@ export class OpenAIProvider implements LlmProvider {
           } catch {
             input = {};
           }
-          return { id: call.id || `call_${index}`, name: String(call.function?.name), input };
+          return { id: call.id || `call_${index}`, name: String(call.function?.name), input, ...(call.extra_content ? { extra: call.extra_content } : {}) };
         });
       const stopReason: LlmResponse['stopReason'] =
         choice?.finish_reason === 'tool_calls'
@@ -204,8 +214,9 @@ export class OpenAIProvider implements LlmProvider {
         usage: {
           inputTokens: json.usage?.prompt_tokens,
           outputTokens: json.usage?.completion_tokens,
+          ...(typeof json.usage?.cost === 'number' ? { costUsd: json.usage.cost } : {}),
         },
-        provider: 'openai',
+        provider: this.name,
         model: json.model ?? model,
       };
     } finally {
@@ -215,7 +226,7 @@ export class OpenAIProvider implements LlmProvider {
 
   async testConnection(): Promise<{ ok: true; models: string[] }> {
     if (!this.apiKey) {
-      throw new ProviderError('PROVIDER_NOT_CONFIGURED', 'The openai provider connection has no API key.');
+      throw new ProviderError('PROVIDER_NOT_CONFIGURED', `The ${this.name} provider connection has no API key.`);
     }
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), this.timeoutMs);

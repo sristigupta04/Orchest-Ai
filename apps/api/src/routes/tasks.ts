@@ -41,6 +41,16 @@ export async function taskRoutes(app: FastifyInstance): Promise<void> {
       throw badRequest('AGENT_DISABLED', 'The selected agent is disabled');
     }
 
+    const teamAgentIds = body.mode === 'team' ? [...new Set(body.teamAgentIds)] : [];
+    if (teamAgentIds.length > 0) {
+      const usable = await app.prisma.agentProfile.count({
+        where: { id: { in: teamAgentIds }, enabled: true, ...visibleAgents(project.workspaceId) },
+      });
+      if (usable !== teamAgentIds.length) {
+        throw badRequest('TEAM_AGENT_UNAVAILABLE', 'A selected team agent does not exist or is disabled');
+      }
+    }
+
     const configuredAttempts = Number(projectConfig.maxAttempts ?? maxJobAttempts());
     const maxAttempts = Number.isFinite(configuredAttempts)
       ? Math.min(5, Math.max(1, Math.trunc(configuredAttempts)))
@@ -63,11 +73,13 @@ export async function taskRoutes(app: FastifyInstance): Promise<void> {
           taskId: createdTask.id,
           projectId: project.id,
           agentId: agent.id,
+          kind: body.mode === 'team' ? 'team' : 'agent',
           status: 'queued',
           input: {
             description: body.description,
             params: body.input ?? {},
             title: body.title,
+            ...(body.mode === 'team' ? { teamAgentIds } : {}),
           } as Prisma.InputJsonValue,
           attempt: 0,
           maxAttempts,
@@ -149,7 +161,7 @@ export async function taskRoutes(app: FastifyInstance): Promise<void> {
       include: {
         project: { select: { id: true, name: true } },
         agent: { select: { id: true, name: true, provider: true, model: true } },
-        runs: { orderBy: { createdAt: 'desc' }, include: runSummaryInclude },
+        runs: { where: { parentRunId: null }, orderBy: { createdAt: 'desc' }, include: runSummaryInclude },
       },
     });
     if (!task) throw notFound('Task');

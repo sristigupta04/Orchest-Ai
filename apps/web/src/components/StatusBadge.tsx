@@ -24,6 +24,8 @@ const STATUS_STYLES: Record<string, string> = {
   debug: 'bg-slate-100 text-slate-600 ring-slate-200',
   waiting_approval: 'bg-amber-50 text-amber-800 ring-amber-200',
   not_running: 'bg-slate-100 text-slate-500 ring-slate-200',
+  skipped: 'bg-slate-100 text-slate-500 ring-slate-200',
+  untested: 'bg-amber-50 text-amber-800 ring-amber-200',
 };
 
 const DOT_STYLES: Record<string, string> = {

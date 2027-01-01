@@ -8,3 +8,6 @@ export * from './logger.js';
 export * from './providers/index.js';
 export * from './tools/index.js';
 export * from './rbac.js';
+export * from './catalog.js';
+export * from './routing.js';
+export * from './plan.js';

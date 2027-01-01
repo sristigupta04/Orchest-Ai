@@ -4,7 +4,7 @@ import Link from 'next/link';
 import { useParams } from 'next/navigation';
 import { useCallback, useEffect, useState } from 'react';
 import { api, errorMessage } from '@/lib/api';
-import { formatDate, formatDuration, formatTime, prettyJson, relativeTime, statusLabel } from '@/lib/format';
+import { approvalName, formatDate, formatDuration, formatTime, formatTokens, formatUsd, prettyJson, relativeTime, statusLabel } from '@/lib/format';
 import type { ApprovalDto, RunDetail } from '@/lib/types';
 import {
   Button,
@@ -19,6 +19,8 @@ import {
   PageHeader,
   Textarea,
 } from '@/components/ui';
+import { TeamPlan } from '@/components/TeamPlan';
+import { useWorkspace } from '@/components/workspace';
 import { StatusBadge } from '@/components/StatusBadge';
 
 const ACTIVE_STATUSES = ['queued', 'running', 'awaiting_approval'];
@@ -27,6 +29,7 @@ export default function RunDetailPage() {
   const params = useParams<{ id: string }>();
   const runId = params.id;
 
+  const { can } = useWorkspace();
   const [run, setRun] = useState<RunDetail | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -128,18 +131,21 @@ export default function RunDetailPage() {
   return (
     <div>
       <div className="mb-2">
-        <Link href="/runs" className="text-sm font-medium text-ocean-700 hover:text-ocean-800">
-          ← Agent runs
+        <Link
+          href={run.parentRun ? `/runs/${run.parentRun.id}` : '/runs'}
+          className="text-sm font-medium text-ocean-700 hover:text-ocean-800"
+        >
+          ← {run.parentRun ? `Team run: ${run.parentRun.task.title}` : 'Agent runs'}
         </Link>
       </div>
 
       <PageHeader
-        title={run.taskTitle ?? 'Agent run'}
+        title={run.planStep?.title ?? run.taskTitle ?? 'Agent run'}
         description={`Run ${run.id} · project ${run.projectName ?? '—'}`}
         actions={
           <>
             <StatusBadge status={run.status} />
-            {isActive && (
+            {isActive && !run.parentRun && can('runs.cancel') && (
               <Button
                 variant="danger-outline"
                 onClick={() => {
@@ -172,6 +178,8 @@ export default function RunDetailPage() {
           Cancellation was requested. The worker will stop at the next safe checkpoint.
         </div>
       )}
+
+      {run.teamPlan && <TeamPlan objective={run.teamPlan.objective} steps={run.teamPlan.steps} />}
 
       <div className="grid grid-cols-1 gap-6 xl:grid-cols-3">
         <Card className="xl:col-span-2">
@@ -232,6 +240,28 @@ export default function RunDetailPage() {
         <Card>
           <CardHeader title="Output" description="Final result of the run." />
           <div className="space-y-4 p-5">
+            {run.output?.partial && (
+              <p className="rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-800">
+                This answer is cut off because the run reached a limit.
+              </p>
+            )}
+            {run.modelUsage.length > 0 && (
+              <ul className="space-y-1 text-xs text-slate-600">
+                {run.modelUsage.map((usage) => (
+                  <li key={`${usage.provider}/${usage.model}`}>
+                    <span className="font-medium text-slate-800">
+                      {usage.provider}/{usage.model}
+                    </span>
+                    : {usage.calls} calls, {formatTokens((usage.inputTokens ?? 0) + (usage.outputTokens ?? 0))} tokens,{' '}
+                    {usage.reportedCostUsd !== null
+                      ? `${formatUsd(usage.reportedCostUsd)} reported`
+                      : usage.estimatedCostUsd !== null
+                        ? `about ${formatUsd(usage.estimatedCostUsd)}`
+                        : 'cost unknown'}
+                  </li>
+                ))}
+              </ul>
+            )}
             {run.status === 'completed' && (
               <>
                 {hasOutputContent ? (
@@ -249,14 +279,6 @@ export default function RunDetailPage() {
                   <div>
                     <dt className="text-slate-500">Model</dt>
                     <dd className="mt-0.5 break-all font-medium text-slate-800">{run.output?.model ?? '—'}</dd>
-                  </div>
-                  <div>
-                    <dt className="text-slate-500">Input tokens</dt>
-                    <dd className="mt-0.5 font-medium text-slate-800">{run.output?.usage?.inputTokens ?? '—'}</dd>
-                  </div>
-                  <div>
-                    <dt className="text-slate-500">Output tokens</dt>
-                    <dd className="mt-0.5 font-medium text-slate-800">{run.output?.usage?.outputTokens ?? '—'}</dd>
                   </div>
                 </dl>
                 {run.output?.toolCalls && run.output.toolCalls.length > 0 && (
@@ -278,8 +300,7 @@ export default function RunDetailPage() {
             )}
             {run.status === 'awaiting_approval' && (
               <p className="text-sm text-slate-600">
-                The run is paused. A tool action is waiting for human approval. Review the request in the approval
-                history below or in the{' '}
+                The run is paused and waits for approval. Review the request below or in the{' '}
                 <Link href="/approvals" className="font-medium text-ocean-700 hover:text-ocean-800">
                   approval inbox
                 </Link>
@@ -288,7 +309,7 @@ export default function RunDetailPage() {
             )}
             {run.status === 'rejected' && (
               <p className="text-sm text-slate-600">
-                The tool action was rejected. The tool was not executed and the run ended as rejected.
+                The request was rejected. Nothing was executed and the run ended.
               </p>
             )}
             {run.status === 'failed' && (
@@ -320,7 +341,7 @@ export default function RunDetailPage() {
                 <div className="flex flex-wrap items-start justify-between gap-3">
                   <div className="min-w-0">
                     <div className="flex flex-wrap items-center gap-2">
-                      <span className="font-mono text-sm font-semibold text-slate-900">{approval.toolName}</span>
+                      <span className="font-mono text-sm font-semibold text-slate-900">{approvalName(approval.toolName)}</span>
                       <StatusBadge status={approval.status} />
                     </div>
                     <p className="mt-1 text-sm text-slate-600">{approval.reason}</p>
@@ -331,7 +352,7 @@ export default function RunDetailPage() {
                         : ''}
                     </p>
                   </div>
-                  {approval.status === 'pending' && (
+                  {approval.status === 'pending' && can('approvals.decide') && (
                     <div className="flex gap-2">
                       <Button size="sm" onClick={() => openDecision('approve', approval)}>
                         Approve
@@ -436,11 +457,11 @@ export default function RunDetailPage() {
       <Modal
         open={decision !== null}
         onClose={() => setDecision(null)}
-        title={decision?.type === 'approve' ? 'Approve tool action' : 'Reject tool action'}
+        title={decision?.type === 'approve' ? 'Approve request' : 'Reject request'}
         description={
           decision?.type === 'approve'
-            ? 'The worker will resume the run and execute the real tool.'
-            : 'The run ends as rejected. The tool will not be executed.'
+            ? 'The run continues with exactly what is shown below.'
+            : 'The run ends and nothing is executed.'
         }
         footer={
           <>
@@ -452,7 +473,7 @@ export default function RunDetailPage() {
               onClick={() => void submitDecision()}
               loading={deciding}
             >
-              {decision?.type === 'approve' ? 'Approve and run tool' : 'Reject action'}
+              {decision?.type === 'approve' ? 'Approve and continue' : 'Reject request'}
             </Button>
           </>
         }
@@ -461,7 +482,7 @@ export default function RunDetailPage() {
           <div className="space-y-4">
             <div className="rounded-lg border border-slate-200 bg-slate-50 p-3 text-sm">
               <p>
-                Tool: <span className="font-mono font-semibold text-slate-900">{decision.approval.toolName}</span>
+                Request: <span className="font-mono font-semibold text-slate-900">{approvalName(decision.approval.toolName)}</span>
               </p>
               <p className="mt-1 text-xs text-slate-600">{decision.approval.reason}</p>
             </div>

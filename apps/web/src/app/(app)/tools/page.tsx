@@ -1,10 +1,9 @@
 'use client';
 
 import { useCallback, useEffect, useState } from 'react';
-import { api, errorMessage } from '@/lib/api';
+import { api, errorMessage, getStoredUser } from '@/lib/api';
 import type { ToolInfoDto } from '@/lib/types';
 import {
-  Button,
   Card,
   CardHeader,
   EmptyState,
@@ -13,9 +12,40 @@ import {
   LoadingBlock,
   PageHeader,
 } from '@/components/ui';
+import { useWorkspace } from '@/components/workspace';
 import { StatusBadge } from '@/components/StatusBadge';
 
+function Rule({
+  label,
+  checked,
+  locked = null,
+  disabled,
+  onChange,
+}: {
+  label: string;
+  checked: boolean;
+  locked?: string | null;
+  disabled: boolean;
+  onChange: (checked: boolean) => void;
+}) {
+  return (
+    <label className="flex items-center gap-2 text-sm text-slate-700">
+      <input
+        type="checkbox"
+        checked={checked}
+        disabled={disabled || locked !== null}
+        onChange={(event) => onChange(event.target.checked)}
+      />
+      {label}
+      {locked && <span className="text-xs text-slate-500">({locked})</span>}
+    </label>
+  );
+}
+
 export default function ToolsPage() {
+  const { can } = useWorkspace();
+  const canManage = can('tools.manage');
+  const isPlatformAdmin = getStoredUser()?.role === 'admin';
   const [tools, setTools] = useState<ToolInfoDto[] | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -38,11 +68,11 @@ export default function ToolsPage() {
     void load();
   }, [load]);
 
-  const updateTool = async (name: string, changes: { enabled?: boolean; requiresApproval?: boolean }) => {
+  const update = async (path: string, name: string, changes: object) => {
     setUpdating(name);
     setActionError(null);
     try {
-      await api(`/tools/${name}`, { method: 'PATCH', body: changes });
+      await api(path, { method: 'PATCH', body: changes });
       await load();
     } catch (err) {
       setActionError(errorMessage(err));
@@ -55,7 +85,7 @@ export default function ToolsPage() {
     <div>
       <PageHeader
         title="Tool registry"
-        description="Tools are registered in code with an input schema, permissions and an execution handler. Approval requirements and availability can be adjusted here."
+        description="What agents can do outside the chat. A workspace can make the platform rules stricter, never looser."
       />
 
       {error && (
@@ -92,26 +122,6 @@ export default function ToolsPage() {
                   </span>
                 }
                 description={tool.description}
-                action={
-                  <div className="flex flex-wrap gap-2">
-                    <Button
-                      size="sm"
-                      variant="secondary"
-                      loading={updating === tool.name}
-                      onClick={() => void updateTool(tool.name, { requiresApproval: !tool.requiresApproval })}
-                    >
-                      {tool.requiresApproval ? 'Allow without approval' : 'Require approval'}
-                    </Button>
-                    <Button
-                      size="sm"
-                      variant="secondary"
-                      loading={updating === tool.name}
-                      onClick={() => void updateTool(tool.name, { enabled: !tool.enabled })}
-                    >
-                      {tool.enabled ? 'Disable tool' : 'Enable tool'}
-                    </Button>
-                  </div>
-                }
               />
               <div className="grid grid-cols-1 gap-4 p-5 lg:grid-cols-3">
                 <div className="space-y-3 text-sm">
@@ -132,6 +142,44 @@ export default function ToolsPage() {
                       )}
                     </div>
                   </div>
+                  <div>
+                    <p className="text-xs uppercase tracking-wide text-slate-500">Rules for this workspace</p>
+                    <div className="mt-1.5 space-y-1.5">
+                      <Rule
+                        label="Require approval"
+                        checked={tool.requiresApproval}
+                        locked={tool.platform.requiresApproval ? 'set by the platform admin' : null}
+                        disabled={!canManage || updating === tool.name}
+                        onChange={(requireApproval) => void update(`/tools/${tool.name}/policy`, tool.name, { requireApproval })}
+                      />
+                      <Rule
+                        label="Block this tool"
+                        checked={!tool.enabled}
+                        locked={tool.platform.enabled ? null : 'turned off by the platform admin'}
+                        disabled={!canManage || updating === tool.name}
+                        onChange={(blocked) => void update(`/tools/${tool.name}/policy`, tool.name, { blocked })}
+                      />
+                    </div>
+                  </div>
+                  {isPlatformAdmin && (
+                    <div>
+                      <p className="text-xs uppercase tracking-wide text-slate-500">Rules for every workspace</p>
+                      <div className="mt-1.5 space-y-1.5">
+                        <Rule
+                          label="Require approval"
+                          checked={tool.platform.requiresApproval}
+                          disabled={updating === tool.name}
+                          onChange={(requiresApproval) => void update(`/tools/${tool.name}`, tool.name, { requiresApproval })}
+                        />
+                        <Rule
+                          label="Available"
+                          checked={tool.platform.enabled}
+                          disabled={updating === tool.name}
+                          onChange={(enabled) => void update(`/tools/${tool.name}`, tool.name, { enabled })}
+                        />
+                      </div>
+                    </div>
+                  )}
                   <div>
                     <p className="text-xs uppercase tracking-wide text-slate-500">Approval</p>
                     <p className="mt-1 text-slate-700">

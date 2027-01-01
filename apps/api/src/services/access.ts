@@ -128,3 +128,8 @@ export async function recordAudit(
     },
   });
 }
+
+/** Selects the task only when the run is its main run. Steps of a team run never change the task. */
+export function taskOfMainRun(taskId: string, runId: string): Prisma.TaskWhereInput {
+  return { id: taskId, runs: { some: { id: runId, parentRunId: null } } };
+}

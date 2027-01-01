@@ -9,6 +9,7 @@ import {
   Button,
   Card,
   CardHeader,
+  cx,
   ErrorBanner,
   Field,
   Input,
@@ -18,6 +19,7 @@ import {
   Textarea,
 } from '@/components/ui';
 import { LinkButton } from '@/components/LinkButton';
+import { useWorkspace } from '@/components/workspace';
 import { StatusBadge } from '@/components/StatusBadge';
 
 interface CreatedResult {
@@ -33,6 +35,9 @@ export default function NewTaskPage() {
 
   const [projectId, setProjectId] = useState('');
   const [agentId, setAgentId] = useState('');
+  const [mode, setMode] = useState<'single' | 'team'>('single');
+  const [teamAgentIds, setTeamAgentIds] = useState<string[]>([]);
+  const { can } = useWorkspace();
   const [title, setTitle] = useState('');
   const [description, setDescription] = useState('');
   const [params, setParams] = useState('');
@@ -96,6 +101,8 @@ export default function NewTaskPage() {
       projectId,
       title,
       description,
+      mode,
+      ...(mode === 'team' ? { teamAgentIds } : {}),
       ...(agentId ? { agentId } : {}),
       ...(input ? { input } : {}),
     });
@@ -182,6 +189,30 @@ export default function NewTaskPage() {
           <Card className="xl:col-span-2">
             <CardHeader title="Task details" description="Describe what the agent should do." />
             <form onSubmit={onSubmit} className="space-y-4 p-5" noValidate>
+              <fieldset className="grid gap-3 sm:grid-cols-2">
+                <legend className="mb-1.5 text-sm font-medium text-slate-700">Who does the work?</legend>
+                {(
+                  [
+                    ['single', 'One agent', 'Best for a single question or job. Uses the fewest tokens.'],
+                    ['team', 'A team of agents', 'A lead agent makes a plan. You approve it, then several agents do the steps.'],
+                  ] as const
+                ).map(([value, label, help]) => (
+                  <label
+                    key={value}
+                    className={cx(
+                      'flex cursor-pointer gap-3 rounded-lg border p-3',
+                      mode === value ? 'border-ocean-500 bg-ocean-50' : 'border-slate-200 hover:bg-slate-50',
+                    )}
+                  >
+                    <input type="radio" name="mode" value={value} checked={mode === value} onChange={() => setMode(value)} className="mt-1" />
+                    <span>
+                      <span className="block text-sm font-medium text-slate-800">{label}</span>
+                      <span className="block text-xs text-slate-500">{help}</span>
+                    </span>
+                  </label>
+                ))}
+              </fieldset>
+
               <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
                 <Field label="Project" htmlFor="task-project" error={fieldErrors.projectId}>
                   <Select id="task-project" value={projectId} onChange={(event) => setProjectId(event.target.value)}>
@@ -193,21 +224,52 @@ export default function NewTaskPage() {
                   </Select>
                 </Field>
                 <Field
-                  label="Agent"
+                  label={mode === 'team' ? 'Lead agent' : 'Agent'}
                   htmlFor="task-agent"
                   error={fieldErrors.agentId}
-                  hint="The project default agent is used when none is selected."
+                  hint={
+                    mode === 'team'
+                      ? 'Makes the plan and writes the final answer.'
+                      : 'The project default agent is used when none is selected.'
+                  }
                 >
                   <Select id="task-agent" value={agentId} onChange={(event) => setAgentId(event.target.value)}>
                     <option value="">Project default agent</option>
                     {enabledAgents.map((agent) => (
                       <option key={agent.id} value={agent.id}>
-                        {agent.name} ({agent.provider}/{agent.model})
+                        {agent.name} ({agent.provider === 'auto' ? 'automatic model' : `${agent.provider}/${agent.model}`})
                       </option>
                     ))}
                   </Select>
                 </Field>
               </div>
+
+              {mode === 'team' && (
+                <fieldset>
+                  <legend className="text-sm font-medium text-slate-700">Agents the plan may use</legend>
+                  <p className="text-xs text-slate-500">
+                    All enabled agents when none is selected. The planner reads each agent's description to assign work.
+                  </p>
+                  <div className="mt-2 flex flex-wrap gap-x-5 gap-y-2">
+                    {enabledAgents.map((agent) => (
+                      <label key={agent.id} className="flex items-center gap-2 text-sm text-slate-700">
+                        <input
+                          type="checkbox"
+                          checked={teamAgentIds.includes(agent.id)}
+                          onChange={(event) =>
+                            setTeamAgentIds(
+                              event.target.checked
+                                ? [...teamAgentIds, agent.id]
+                                : teamAgentIds.filter((item) => item !== agent.id),
+                            )
+                          }
+                        />
+                        {agent.name}
+                      </label>
+                    ))}
+                  </div>
+                </fieldset>
+              )}
 
               <Field label="Title" htmlFor="task-title" error={fieldErrors.title}>
                 <Input
@@ -257,9 +319,10 @@ export default function NewTaskPage() {
               )}
 
               <div className="flex items-center gap-2">
-                <Button type="submit" loading={submitting}>
+                <Button type="submit" loading={submitting} disabled={!can('tasks.create')}>
                   Create task and run
                 </Button>
+                {!can('tasks.create') && <span className="text-sm text-slate-500">Your role cannot start tasks.</span>}
                 <Link href="/runs" className="text-sm font-medium text-ocean-700 hover:text-ocean-800">
                   View runs
                 </Link>
@@ -280,7 +343,7 @@ export default function NewTaskPage() {
               </li>
               <li className="flex gap-3">
                 <span className="flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-ocean-100 text-xs font-semibold text-ocean-700">3</span>
-                <span>The agent profile selects the LLM provider (mock or anthropic).</span>
+                <span>The agent, or the workspace's model routes, decide which AI model is called.</span>
               </li>
               <li className="flex gap-3">
                 <span className="flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-amber-100 text-xs font-semibold text-amber-700">4</span>

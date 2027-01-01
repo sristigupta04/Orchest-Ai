@@ -3,6 +3,7 @@
 import Link from 'next/link';
 import { useCallback, useEffect, useState, type FormEvent } from 'react';
 import { createProjectSchema, updateProjectSchema } from '@orchestai/shared/client';
+import { useWorkspace } from '@/components/workspace';
 import { api, errorMessage } from '@/lib/api';
 import { formatDate } from '@/lib/format';
 import type { ProjectDto } from '@/lib/types';
@@ -28,6 +29,7 @@ interface ProjectFormState {
 const EMPTY_FORM: ProjectFormState = { name: '', description: '' };
 
 export default function ProjectsPage() {
+  const { can } = useWorkspace();
   const [projects, setProjects] = useState<ProjectDto[] | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
@@ -126,7 +128,7 @@ export default function ProjectsPage() {
       <PageHeader
         title="Projects"
         description="Group tasks and agent runs into projects. Each project has its own default agent and retry configuration."
-        actions={<Button onClick={openCreate}>New project</Button>}
+        actions={can('projects.write') && <Button onClick={openCreate}>New project</Button>}
       />
 
       {error && (
@@ -175,20 +177,24 @@ export default function ProjectsPage() {
                   >
                     Open
                   </Link>
-                  <Button variant="ghost" size="sm" onClick={() => openEdit(project)}>
-                    Edit
-                  </Button>
-                  <Button
-                    variant="ghost"
-                    size="sm"
-                    className="!text-rose-600 hover:!bg-rose-50 hover:!text-rose-700"
-                    onClick={() => {
-                      setDeleteError(null);
-                      setDeleting(project);
-                    }}
-                  >
-                    Delete
-                  </Button>
+                  {can('projects.write') && (
+                    <Button variant="ghost" size="sm" onClick={() => openEdit(project)}>
+                      Edit
+                    </Button>
+                  )}
+                  {can('projects.delete') && (
+                    <Button
+                      variant="ghost"
+                      size="sm"
+                      className="!text-rose-600 hover:!bg-rose-50 hover:!text-rose-700"
+                      onClick={() => {
+                        setDeleteError(null);
+                        setDeleting(project);
+                      }}
+                    >
+                      Delete
+                    </Button>
+                  )}
                 </div>
               </div>
             </Card>

@@ -51,8 +51,11 @@ export interface AgentProfileDto {
   name: string;
   description: string;
   systemPrompt: string;
-  provider: ProviderName;
+  /** Null for built-in agents, which only the platform admin can change. */
+  workspaceId: string | null;
+  provider: ProviderName | 'auto';
   model: string;
+  fallbacks: Array<{ provider: ProviderName; model: string }>;
   temperature: number | null;
   tools: string[];
   enabled: boolean;
@@ -69,6 +72,10 @@ export interface ToolInfoDto {
   enabled: boolean;
   configured: boolean;
   missingConfig: string[];
+  /** Rules for every workspace, set by the platform admin. */
+  platform: { enabled: boolean; requiresApproval: boolean };
+  /** Extra restrictions of this workspace. */
+  policy: { blocked: boolean; requireApproval: boolean };
 }
 
 export interface RunSummaryDto {
@@ -79,6 +86,8 @@ export interface RunSummaryDto {
   agentId: string;
   agentName?: string;
   taskTitle?: string;
+  kind: 'agent' | 'team';
+  parentRunId: string | null;
   status: RunStatus;
   attempt: number;
   maxAttempts: number;
