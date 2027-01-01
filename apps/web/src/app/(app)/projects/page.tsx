@@ -2,7 +2,7 @@
 
 import Link from 'next/link';
 import { useCallback, useEffect, useState, type FormEvent } from 'react';
-import { createProjectSchema, updateProjectSchema } from '@orchestai/shared';
+import { createProjectSchema, updateProjectSchema } from '@orchestai/shared/client';
 import { api, errorMessage } from '@/lib/api';
 import { formatDate } from '@/lib/format';
 import type { ProjectDto } from '@/lib/types';

@@ -5,7 +5,8 @@ import {
   OrchestrationEngine,
   RetryableJobError,
 } from '../../src/engine.js';
-import { createTestPrisma, prepareTestDatabase, resetDatabase } from './helpers.js';
+import { encryptSecret, parseEncryptionKey } from '@orchestai/shared/node';
+import { createTestPrisma, prepareTestDatabase, resetDatabase, TEST_ENCRYPTION_KEY } from './helpers.js';
 
 function tavilyResponse(query: string): Response {
   return new Response(
@@ -323,21 +324,31 @@ describe('orchestration engine lifecycle (PostgreSQL)', () => {
     expect(outcome.status).toBe('failed');
     const failedRun = await prisma.agentRun.findUniqueOrThrow({ where: { id: run.id } });
     expect(failedRun.status).toBe('failed');
-    expect(failedRun.error).toContain('ANTHROPIC_API_KEY');
+    expect(failedRun.error).toContain('PROVIDER_NOT_CONFIGURED');
+    expect(failedRun.error).toContain('AI connection');
   });
 
   it('throws RetryableJobError for transient provider errors and fails after the final attempt', async () => {
-    const { run } = await createRun({
+    const { run, user } = await createRun({
       description: 'Use a real model.',
       provider: 'anthropic',
       model: 'some-model',
       tools: [],
       maxAttempts: 2,
     });
+    await prisma.aiProviderConnection.create({
+      data: {
+        userId: user.id,
+        provider: 'anthropic',
+        baseUrl: 'https://anthropic.test',
+        apiKeyCiphertext: encryptSecret('sk-test-key', parseEncryptionKey(TEST_ENCRYPTION_KEY)),
+        apiKeyLast4: '-key',
+      },
+    });
     const fetchImpl = vi.fn(
       async () => new Response(JSON.stringify({ error: 'overloaded' }), { status: 503 }),
     ) as unknown as typeof fetch;
-    const env = { ANTHROPIC_API_KEY: 'sk-test-key', ANTHROPIC_BASE_URL: 'https://anthropic.test' };
+    const env = { CONNECTION_ENCRYPTION_KEY: TEST_ENCRYPTION_KEY };
     const engine = new OrchestrationEngine({ prisma, env, fetchImpl });
 
     await expect(engine.processJob({ runId: run.id, kind: 'start', attempt: 0 })).rejects.toBeInstanceOf(

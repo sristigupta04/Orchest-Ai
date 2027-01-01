@@ -2,7 +2,7 @@
 
 import Link from 'next/link';
 import { useCallback, useEffect, useState, type FormEvent } from 'react';
-import { createTaskSchema } from '@orchestai/shared';
+import { createTaskSchema } from '@orchestai/shared/client';
 import { api, errorMessage } from '@/lib/api';
 import type { AgentProfileDto, ProjectDto, RunSummaryDto, TaskDto } from '@/lib/types';
 import {

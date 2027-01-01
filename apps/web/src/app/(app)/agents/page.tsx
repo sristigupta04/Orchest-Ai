@@ -1,7 +1,7 @@
 'use client';
 
 import { useCallback, useEffect, useState, type FormEvent } from 'react';
-import { createAgentSchema, updateAgentSchema } from '@orchestai/shared';
+import { createAgentSchema, updateAgentSchema } from '@orchestai/shared/client';
 import { api, errorMessage } from '@/lib/api';
 import { formatDate } from '@/lib/format';
 import type { AgentProfileDto, ToolInfoDto } from '@/lib/types';

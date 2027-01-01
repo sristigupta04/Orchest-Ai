@@ -1,11 +1,9 @@
 import { Prisma, type PrismaClient } from '@prisma/client';
 import {
   createProvider,
-  createSafeFetch,
   defaultToolRegistry,
   intEnv,
   isTerminalRunStatus,
-  parseEncryptionKey,
   ProviderError,
   redactSecrets,
   redactValue,
@@ -23,7 +21,7 @@ import {
   type RunJobPayload,
   type RunStatus,
 } from '@orchestai/shared';
-import { decryptSecret } from '@orchestai/shared/node';
+import { createSafeFetch, decryptSecret, parseEncryptionKey } from '@orchestai/shared/node';
 import type { AgentProfile, AgentRun, Project, Task, ToolExecution } from '@prisma/client';
 
 import { createWorkerGitHubAccess, WorkerGitHubTokenError } from './github.js';
@@ -245,7 +243,7 @@ export class OrchestrationEngine {
     const maxTokens =
       run.maxTokens > 0 ? run.maxTokens : intEnv('RUN_DEFAULT_MAX_TOKENS', DEFAULT_RUN_MAX_TOKENS, this.env);
 
-    let savedPlan = this.readPlan(run.plan);
+    const savedPlan = this.readPlan(run.plan);
     let messages: LlmMessage[] = savedPlan?.history?.length
       ? savedPlan.history
       : [{ role: 'user', content: userMessage }];
@@ -447,7 +445,7 @@ export class OrchestrationEngine {
           });
           const result = await this.executeTool(run, call, created, effective.tool, githubAccess);
           if (result.status === 'failed') {
-            return await this.failFromToolResult(run, attempt, result);
+            return await this.failFromToolResult(run, attempt, { ...result, status: 'failed' });
           }
         }
 
@@ -602,12 +600,12 @@ export class OrchestrationEngine {
   private async resolveGitHubAccess(run: RunWithTaskAndAgent): Promise<GitHubToolAccess | undefined> {
     const githubTools = ['github_list_files', 'github_read_file'];
     if (!run.agent.tools.some((name) => githubTools.includes(name))) return undefined;
-    const connection = await this.prisma.gitHubConnection.findUnique({
-      where: { userId: run.project.userId },
-      include: { repoSelection: true },
-    });
+    const userId = run.project.userId;
+    const [connection, selection] = await Promise.all([
+      this.prisma.gitHubConnection.findUnique({ where: { userId } }),
+      this.prisma.gitHubRepoSelection.findUnique({ where: { userId } }),
+    ]);
     if (!connection || connection.needsReconnect || !connection.installationId) return undefined;
-    const selection = connection.repoSelection;
     if (!selection) return undefined;
     try {
       return createWorkerGitHubAccess(

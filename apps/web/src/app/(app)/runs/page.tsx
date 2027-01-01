@@ -2,7 +2,7 @@
 
 import Link from 'next/link';
 import { useCallback, useEffect, useState } from 'react';
-import { RUN_STATUSES } from '@orchestai/shared';
+import { RUN_STATUSES } from '@orchestai/shared/client';
 import { api, errorMessage } from '@/lib/api';
 import { formatDuration, relativeTime, statusLabel } from '@/lib/format';
 import type { ProjectDto, RunSummaryDto } from '@/lib/types';

@@ -261,7 +261,6 @@ model GitHubConnection {
   tokenVersion             Int       @default(0)
   connectedAt              DateTime  @default(now())
   updatedAt                DateTime  @updatedAt
-  repoSelection            GitHubRepoSelection?
 }
 
 model GitHubRepoSelection {

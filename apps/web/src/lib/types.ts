@@ -12,7 +12,7 @@ import type {
   ToolInfoDto,
   UserDto,
   WorkerHeartbeatDto,
-} from '@orchestai/shared';
+} from '@orchestai/shared/client';
 
 export type {
   AgentProfileDto,

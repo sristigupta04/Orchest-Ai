@@ -45,12 +45,12 @@ if (!existsSync(envPath)) {
   }
   copyFileSync(examplePath, envPath);
   const secret = randomBytes(32).toString('hex');
-  const content = readFileSync(envPath, 'utf8').replace(
-    /^AUTH_SECRET=.*$/m,
-    `AUTH_SECRET=${secret}`,
-  );
+  const encryptionKey = randomBytes(32).toString('base64');
+  const content = readFileSync(envPath, 'utf8')
+    .replace(/^AUTH_SECRET=.*$/m, `AUTH_SECRET=${secret}`)
+    .replace(/^CONNECTION_ENCRYPTION_KEY=.*$/m, `CONNECTION_ENCRYPTION_KEY=${encryptionKey}`);
   writeFileSync(envPath, content, 'utf8');
-  console.log('Created .env from .env.example and generated a local AUTH_SECRET.');
+  console.log('Created .env from .env.example and generated local secrets.');
 } else {
   console.log('.env already exists; keeping it.');
 }

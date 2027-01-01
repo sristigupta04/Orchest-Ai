@@ -3,7 +3,7 @@
 import Link from 'next/link';
 import { useParams, useRouter } from 'next/navigation';
 import { useCallback, useEffect, useState, type FormEvent } from 'react';
-import { updateProjectSchema } from '@orchestai/shared';
+import { updateProjectSchema } from '@orchestai/shared/client';
 import { api, errorMessage } from '@/lib/api';
 import { formatDate, relativeTime } from '@/lib/format';
 import type { AgentProfileDto, ProjectDto, RunStatus, TaskDto } from '@/lib/types';

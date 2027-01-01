@@ -2,7 +2,7 @@
 
 import { useRouter } from 'next/navigation';
 import { useEffect, useState, type FormEvent } from 'react';
-import { loginSchema, registerSchema } from '@orchestai/shared';
+import { loginSchema, registerSchema } from '@orchestai/shared/client';
 import { api, errorMessage, getToken, setSession } from '@/lib/api';
 import type { AuthResponse } from '@/lib/types';
 import { Button, cx, Field, Input } from '@/components/ui';

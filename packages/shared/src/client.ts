@@ -1,0 +1,7 @@
+/**
+ * Browser-safe entry point. The web app must import from here: the package root
+ * also exports Node-only code (crypto, DNS, sockets) that cannot be bundled.
+ */
+export * from './status.js';
+export * from './schemas.js';
+export * from './types.js';
