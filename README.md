@@ -19,6 +19,7 @@ You create a project, give it a task, and an agent run starts. The worker picks 
 - **Workspaces:** five roles, invitation links, tool rules and an audit trail.
 - **Skills:** write instructions once and give them to several agents. They use the open `SKILL.md` format. See [examples/skills](examples/skills/check-sources/SKILL.md).
 - **MCP and plugins:** connect MCP servers, Slack, Discord, Notion and Google Workspace. See [docs/INTEGRATIONS.md](docs/INTEGRATIONS.md) for what was tested with real services.
+- **Knowledge and memory:** add PDFs, files and web pages that agents search and cite. Keep short notes about people, projects and agents.
 - **Web:** read pages and PDFs, use a separate browser for pages with JavaScript, and send forms after approval.
 - **Web search:** `web_search` through Tavily. Requires human approval. If `TAVILY_API_KEY` is missing, the UI shows "not configured" and the tool fails with `TOOL_NOT_CONFIGURED`; it never invents results.
 - **Security:** see [docs/SECURITY.md](docs/SECURITY.md).

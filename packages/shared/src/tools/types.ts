@@ -1,5 +1,6 @@
 import type { ZodTypeAny } from 'zod';
 import type { WebAccess } from './web-access.js';
+import type { WorkspaceData } from './workspace-data.js';
 
 export type ToolEnv = Record<string, string | undefined>;
 
@@ -55,6 +56,7 @@ export interface ToolExecutionContext {
   signal?: AbortSignal;
   github?: GitHubToolAccess;
   web?: WebAccess;
+  workspace?: WorkspaceData;
   /** Keeps a file with the run and returns its id. */
   saveFile?: (file: { name: string; mimeType: string; data: Buffer }) => Promise<string>;
 }

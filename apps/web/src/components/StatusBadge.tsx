@@ -27,12 +27,16 @@ const STATUS_STYLES: Record<string, string> = {
   skipped: 'bg-slate-100 text-slate-600 ring-slate-200',
   connected: 'bg-emerald-50 text-emerald-700 ring-emerald-200',
   configured: 'bg-emerald-50 text-emerald-700 ring-emerald-200',
+  ready: 'bg-emerald-50 text-emerald-700 ring-emerald-200',
+  indexing: 'bg-amber-50 text-amber-800 ring-amber-200',
   update_needed: 'bg-amber-50 text-amber-800 ring-amber-200',
   sign_in_needed: 'bg-amber-50 text-amber-800 ring-amber-200',
   untested: 'bg-amber-50 text-amber-800 ring-amber-200',
 };
 
 const DOT_STYLES: Record<string, string> = {
+  ready: 'bg-emerald-500',
+  indexing: 'bg-amber-500',
   queued: 'bg-slate-400',
   running: 'bg-ocean-500 animate-pulse',
   awaiting_approval: 'bg-amber-500',

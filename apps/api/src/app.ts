@@ -25,6 +25,7 @@ import { githubRoutes } from './routes/github.js';
 import { modelRoutes } from './routes/models.js';
 import { workspaceRoutes } from './routes/workspaces.js';
 import { integrationRoutes } from './routes/integrations.js';
+import { knowledgeRoutes } from './routes/knowledge.js';
 import { createSafeFetch, parseEncryptionKey, type IntegrationContext } from '@orchestai/shared/node';
 
 export interface BuildAppOptions {
@@ -167,6 +168,7 @@ export async function buildApp(options: BuildAppOptions): Promise<FastifyInstanc
   await app.register(approvalRoutes);
   await app.register(toolRoutes);
   await app.register(integrationRoutes);
+  await app.register(knowledgeRoutes);
   await app.register(providerRoutes);
   await app.register(systemRoutes);
   await app.register(aiConnectionRoutes);

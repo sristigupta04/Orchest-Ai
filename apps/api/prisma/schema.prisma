@@ -60,6 +60,7 @@ model User {
   memberships        WorkspaceMember[]
   mcpServers         McpServer[]
   signIns            IntegrationSignIn[]
+  memories Memory[]
 }
 
 /// One row per model call, including failed calls.
@@ -68,9 +69,10 @@ model UsageRecord {
   workspaceId      String
   workspace        Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
   userId           String
-  projectId        String
-  agentId          String
-  runId            String
+  /// Null for work outside a run, such as indexing a document.
+  projectId        String?
+  agentId          String?
+  runId            String?
   provider         String
   model            String
   purpose          String
@@ -190,6 +192,78 @@ model Workspace {
   /// Sites that agents may open. Empty means every public site.
   webAllowedDomains   String[]
   webBlockedDomains   String[]
+  memories            Memory[]
+  documents           KnowledgeDocument[]
+}
+
+/// A short fact for later runs. Agents can only propose one. A person accepts it.
+model Memory {
+  id          String    @id @default(cuid())
+  workspaceId String
+  workspace   Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  /// "user", "project", "workspace" or "agent". The matching id is set.
+  scope       String
+  userId      String?
+  user        User?     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  projectId   String?
+  project     Project?  @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  agentId     String?
+  agent       AgentProfile? @relation(fields: [agentId], references: [id], onDelete: Cascade)
+  content     String
+  /// "active" or "proposed"
+  status      String    @default("active")
+  /// Run that proposed it.
+  sourceRunId String?
+  createdByEmail String
+  expiresAt   DateTime?
+  createdAt   DateTime  @default(now())
+  updatedAt   DateTime  @updatedAt
+
+  @@index([workspaceId, scope])
+}
+
+model KnowledgeDocument {
+  id          String    @id @default(cuid())
+  workspaceId String
+  workspace   Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  /// Null means that every project may use it.
+  projectId   String?
+  project     Project?  @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  name        String
+  url         String?
+  mimeType    String
+  size        Int
+  sha256      String
+  tags        String[]
+  /// "indexing" or "ready". Search by words works at once.
+  status      String    @default("indexing")
+  note        String?
+  chunkCount  Int
+  createdById String
+  createdByEmail String
+  createdAt   DateTime  @default(now())
+  updatedAt   DateTime  @updatedAt
+  chunks      KnowledgeChunk[]
+
+  @@index([workspaceId, createdAt])
+}
+
+/// The migration adds a full-text index on heading and text.
+model KnowledgeChunk {
+  id             String  @id @default(cuid())
+  documentId     String
+  document       KnowledgeDocument @relation(fields: [documentId], references: [id], onDelete: Cascade)
+  position       Int
+  heading        String?
+  page           Int?
+  text           String
+  embeddingModel String?
+  /// One signed byte per dimension.
+  embedding      Bytes?
+  /// One bit per dimension, for a fast first selection.
+  embeddingBits  Unsupported("bit varying")?
+
+  @@index([documentId, position])
 }
 
 /// A file that a tool made during a run, such as a screenshot.
@@ -276,6 +350,8 @@ model Project {
   workspace   Workspace  @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
   tasks       Task[]
   runs        AgentRun[]
+  memories    Memory[]
+  documents   KnowledgeDocument[]
   createdAt   DateTime   @default(now())
   updatedAt   DateTime   @updatedAt
 
@@ -296,6 +372,9 @@ model AgentProfile {
   provider     String   @default("mock")
   model        String   @default("mock-orchestrator")
   temperature  Float?
+  /// Gives saved notes to the agent.
+  useMemory    Boolean  @default(true)
+  memories     Memory[]
   tools        String[] @default([])
   /// Ordered [{ provider, model }] to try when the main model fails.
   fallbacks    Json     @default("[]")

@@ -1,8 +1,11 @@
 # Changelog
 
-## Unreleased (V2, phases 1 to 11)
+## Unreleased (V2, phases 1 to 12)
 
 ### Added
+- Memory: short notes about a person, project, workspace or agent. Agents can suggest notes, and a person accepts them.
+- Knowledge: PDFs, text files and web pages that agents search and cite, by words and by meaning.
+- `search_past_results`: agents find results of earlier tasks in the same project.
 - `read_web_page`: agents read whole pages and PDFs, not just search extracts.
 - `browser_read` and `browser_submit_form`: a separate browser per call for pages that need JavaScript, screenshots and approved forms.
 - Lists of allowed and blocked websites per workspace.

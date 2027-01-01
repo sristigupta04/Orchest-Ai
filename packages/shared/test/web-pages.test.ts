@@ -61,7 +61,8 @@ const browserPath = [process.env.BROWSER_EXECUTABLE_PATH, '/opt/pw-browsers/chro
   (path) => path && existsSync(path),
 );
 
-describe('web tools against a local site', () => {
+// Each call starts a real browser, which is slow on a busy computer.
+describe('web tools against a local site', { timeout: 30000 }, () => {
   const requests: string[] = [];
   let server: http.Server;
   let base = '';

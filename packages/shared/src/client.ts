@@ -11,3 +11,4 @@ export * from './routing.js';
 export * from './plan.js';
 export * from './skills.js';
 export * from './integration-schemas.js';
+export * from './knowledge-schemas.js';

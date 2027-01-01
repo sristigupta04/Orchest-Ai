@@ -3,6 +3,7 @@ import type {
   ApprovalDto,
   DashboardStatsDto,
   ExecutionLogDto,
+  MemoryScope,
   ProjectDto,
   RunStatus,
   RunSummaryDto,
@@ -189,4 +190,32 @@ export interface PluginDto {
     needsUpdate: boolean;
   } | null;
   history: Array<{ id: string; runId: string; toolName: string; status: string; errorCode: string | null; createdAt: string }>;
+}
+
+export interface MemoryDto {
+  id: string;
+  scope: MemoryScope;
+  content: string;
+  status: 'active' | 'proposed';
+  project: { name: string } | null;
+  agent: { name: string } | null;
+  sourceRunId: string | null;
+  createdByEmail: string;
+  expiresAt: string | null;
+  updatedAt: string;
+}
+
+export interface DocumentDto {
+  id: string;
+  name: string;
+  url: string | null;
+  size: number;
+  tags: string[];
+  projectId: string | null;
+  project: { name: string } | null;
+  status: 'indexing' | 'ready';
+  note: string | null;
+  chunkCount: number;
+  createdByEmail: string;
+  createdAt: string;
 }

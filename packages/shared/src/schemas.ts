@@ -103,6 +103,7 @@ export const createAgentSchema = z.object({
     .optional()
     .default([]),
   skills: agentSkillsSchema.default([]),
+  useMemory: z.boolean().default(true),
   enabled: z.boolean().optional().default(true),
 });
 
@@ -120,6 +121,7 @@ export const updateAgentSchema = z
       .max(20)
       .optional(),
     skills: agentSkillsSchema.optional(),
+    useMemory: z.boolean().optional(),
     enabled: z.boolean().optional(),
   })
   .refine((value) => Object.keys(value).length > 0, { message: 'Provide at least one field to update' });

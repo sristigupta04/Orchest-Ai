@@ -3,12 +3,14 @@ import type { OrchestTool, ToolEnv } from './types.js';
 import { githubListFilesTool, githubReadFileTool } from './github.js';
 import { webSearchTool } from './web-search.js';
 import { readWebPageTool } from './web-page.js';
+import { rememberTool, searchKnowledgeTool, searchPastResultsTool } from './workspace-data.js';
 import { browserReadTool, browserSubmitFormTool } from './browser.js';
 
 export * from './types.js';
 export * from './rules.js';
 export * from './web-access.js';
-export { readWebPageTool, browserReadTool, browserSubmitFormTool };
+export type { WorkspaceData } from './workspace-data.js';
+export { rememberTool, searchKnowledgeTool, searchPastResultsTool, readWebPageTool, browserReadTool, browserSubmitFormTool };
 export {
   webSearchTool,
   webSearchInputSchema,
@@ -78,6 +80,9 @@ export const defaultToolRegistry = new ToolRegistry([
   readWebPageTool,
   browserReadTool,
   browserSubmitFormTool,
+  searchKnowledgeTool,
+  searchPastResultsTool,
+  rememberTool,
   githubListFilesTool,
   githubReadFileTool,
 ]);

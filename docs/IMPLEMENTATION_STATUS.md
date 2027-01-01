@@ -17,7 +17,7 @@ Last checked: 2027-01-01. States: **Done** (built and tested), **Partial**, **Mi
 | 9 | MCP | Done | Live with official reference servers on the same machine, also with OAuth. No public server tested |
 | 10 | Plugins | Needs live check | Slack, Discord, Notion and Google Workspace are built. No accounts were available. See [INTEGRATIONS.md](INTEGRATIONS.md) |
 | 11 | Browser and search | Done | Live: page reader, browser and screenshot on developers.cloudflare.com. Forms are tested on a local site only |
-| 12 | Memory and knowledge | Missing | |
+| 12 | Memory and knowledge | Done | Live: four real documents, search by words and meaning with Cloudflare, and an agent run that cited them |
 | 13 | Visual workflow engine | Missing | The team plan view is read-only. It is not a workflow editor |
 | 14 | Product screens | Partial | Every built feature has a screen. Templates, notifications and reports do not exist |
 | 15 | Observability | Partial | Usage page, audit trail and run logs. No traces or alerts |
@@ -44,6 +44,8 @@ Last checked: 2027-01-01. States: **Done** (built and tested), **Partial**, **Mi
 | Trying a tool by hand | `/tools/:name/try` | MCP servers, Integrations | `api/src/routes/integrations.ts` |
 | Page reader and browser | `/runs/:id/files/:fileId` | Tools, run details | `shared/src/tools/web-page.ts`, `shared/src/tools/browser.ts` |
 | Website rules | `/workspaces/:id/web-access` | Tools | `shared/src/tools/web-access.ts` |
+| Memory | `/memories` | Memory, Agents | `shared/src/knowledge.ts`, `api/src/routes/knowledge.ts` |
+| Knowledge: documents, search, citations | `/knowledge/documents`, `/knowledge/search` | Knowledge | `shared/src/knowledge.ts`, `shared/src/tools/workspace-data.ts` |
 | GitHub connection screens | `/github/*` | Settings, `/github/setup` | `components/GitHubConnection.tsx` |
 
 ## Database migrations
@@ -55,14 +57,15 @@ Last checked: 2027-01-01. States: **Done** (built and tested), **Partial**, **Mi
 - `20270105090000_skills`: only adds tables and one column.
 - `20270106090000_mcp_and_plugins`: only adds tables.
 - `20270107090000_web_access_and_run_files`: adds one table and two columns.
+- `20270108090000_memory_and_knowledge`: adds three tables, one column and a full-text index. Three columns of `UsageRecord` may now be empty.
 
 ## Test evidence
 
 | Suite | Tests | Uses |
 | --- | --- | --- |
-| Shared | 90 | No infrastructure |
-| API | 65 | Real PostgreSQL, fake job queue |
-| Worker | 49 | Real PostgreSQL and RabbitMQ, fake network replies |
+| Shared | 94 | No infrastructure |
+| API | 69 | Real PostgreSQL, fake job queue |
+| Worker | 52 | Real PostgreSQL and RabbitMQ, fake network replies |
 
 A browser run on the real local stack (web, API, worker, PostgreSQL, RabbitMQ) covered: sign in, team creation, AI connection, routing with a failing first model, team plan, invitation of a second person, approval by that person, completion, usage and audit trail. The AI in that run was the mock provider and a local stand-in server. The script is not part of the repository.
 
@@ -91,6 +94,8 @@ This is one try per task, with several running at the same time, so the times ar
 
 The three runs that loaded the skill are the three that named them. An unrelated task (a haiku) did not load it. This is a small sample with one model.
 
+**Knowledge: verified on 2027-01-01** with two Cloudflare documentation pages and two files of this project. Three questions found the right passage first, also when they used other words than the document. A question with no answer in the documents returned nothing. Searches took 140 to 220 ms. An agent answered two price and limit questions from the stored pages, named the documents, and suggested one note.
+
 Not verified, because each needs a credential that is not available:
 
 | Integration | Needs |
@@ -101,6 +106,10 @@ Not verified, because each needs a credential that is not available:
 
 ## Known limits
 
+- Search by words uses English word forms. Other languages are found by meaning, or by the exact word.
+- Passages that are less than 45% similar to a question are left out. This limit was chosen by trying a few questions, not measured on a large set.
+- Scanned PDFs have no text, so they cannot be added.
+- A web page in Knowledge is a copy. It is not updated.
 - The model decides whether to load a skill. In a live test it skipped a fitting skill once in four runs.
 - The input and output description of a skill is text for the agent. OrchestAI does not check the answer against it.
 - Skill import reads one `SKILL.md` file. It does not read folders, scripts or links.

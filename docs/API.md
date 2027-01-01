@@ -308,6 +308,21 @@ Runs one plugin or MCP tool now. Body: `{ "input": {...} }`. Write tools need th
 | `POST /plugins/:id/sign-in` | Admin | Returns `{ authorizationUrl }` |
 | `POST /integrations/callback` | The person who started the sign-in | `{ state, code }` |
 
+## Memory and knowledge
+
+| Method | Path | Needs | Notes |
+| --- | --- | --- | --- |
+| `GET` | `/memories?scope=&status=` | viewer | Notes about a person appear only for that person |
+| `POST` | `/memories` | depends on `scope` | `{ scope, content, projectId?, agentId?, expiresAt? }`. `user`: anyone. `project` and `agent`: member. `workspace`: admin |
+| `PATCH` | `/memories/:id` | as above | `{ content?, expiresAt?, accept? }`. `accept: true` keeps a note that an agent suggested |
+| `DELETE` | `/memories/:id` | as above | |
+| `GET` | `/knowledge/documents` | viewer | |
+| `POST` | `/knowledge/documents` | member | `{ name?, tags?, projectId? }` and one of `text`, `url` or `file: { mimeType, base64 }`. Up to 8 MB. Words can be searched at once, `status: "ready"` means that search by meaning works too |
+| `GET` | `/knowledge/documents/:id` | viewer | With the first 200 passages |
+| `PATCH` | `/knowledge/documents/:id` | member | `{ name?, tags?, projectId? }` |
+| `DELETE` | `/knowledge/documents/:id` | member | Members can delete only their own documents |
+| `POST` | `/knowledge/search` | viewer | `{ query, projectId?, tags?, documentId?, limit? }` returns `{ hits, byMeaning }` |
+
 ## Providers
 
 ### `GET /providers`

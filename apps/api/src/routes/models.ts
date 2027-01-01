@@ -158,7 +158,10 @@ export async function modelRoutes(app: FastifyInstance): Promise<void> {
         }))
         .sort((a, b) => b.calls - a.calls),
       byAgent: byAgent
-        .map((row) => ({ agentId: row.agentId, agentName: names.get(row.agentId) ?? 'Deleted agent', calls: row._count._all, ...row._sum }))
+        .map((row) => ({
+          agentId: row.agentId,
+          agentName: row.agentId === null ? 'Document search' : (names.get(row.agentId) ?? 'Deleted agent'),
+          calls: row._count._all, ...row._sum }))
         .sort((a, b) => b.calls - a.calls),
     };
   });

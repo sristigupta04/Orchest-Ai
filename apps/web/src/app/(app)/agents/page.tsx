@@ -44,6 +44,7 @@ interface AgentFormState {
   temperature: string;
   tools: string[];
   skills: Array<{ skillId: string; version: number | null }>;
+  useMemory: boolean;
   enabled: boolean;
 }
 
@@ -57,6 +58,7 @@ const EMPTY_FORM: AgentFormState = {
   temperature: '',
   tools: [],
   skills: [],
+  useMemory: true,
   enabled: true,
 };
 
@@ -132,6 +134,7 @@ export default function AgentsPage() {
       temperature: agent.temperature === null || agent.temperature === undefined ? '' : String(agent.temperature),
       tools: [...agent.tools],
       skills: agent.skills.map(({ skillId, version }) => ({ skillId, version })),
+      useMemory: agent.useMemory,
       enabled: agent.enabled,
     });
     setFieldErrors({});
@@ -169,6 +172,7 @@ export default function AgentsPage() {
       temperature: temperatureValue,
       tools: form.tools,
       skills: form.skills,
+      useMemory: form.useMemory,
       enabled: form.enabled,
     };
     const schema = editing ? updateAgentSchema : createAgentSchema;
@@ -567,6 +571,16 @@ export default function AgentsPage() {
               </div>
             </fieldset>
           )}
+
+          <label className="flex items-center gap-2.5 text-sm text-slate-700">
+            <input
+              type="checkbox"
+              checked={form.useMemory}
+              onChange={(event) => setForm({ ...form, useMemory: event.target.checked })}
+              className="h-4 w-4 rounded border-slate-300 text-ocean-600 focus:ring-ocean-500"
+            />
+            Agent gets the saved notes from Memory
+          </label>
 
           <label className="flex items-center gap-2.5 text-sm text-slate-700">
             <input

@@ -12,8 +12,9 @@ import {
   type ToolExecutionContext,
   type ToolRegistry,
   type WebAccess,
+  type WorkspaceData,
 } from '@orchestai/shared';
-import { integrationTools, type IntegrationContext } from '@orchestai/shared/node';
+import { integrationTools, searchKnowledge, type IntegrationContext } from '@orchestai/shared/node';
 import { credentialsUserId, type RunWithTaskAndAgent } from './gateway.js';
 
 const RATE_WINDOW_MS = 60 * 60 * 1000;
@@ -138,6 +139,7 @@ export class ToolGateway {
         env,
         fetchImpl,
         ...(options.github ? { github: options.github } : {}),
+        workspace: this.workspaceData(run),
         ...(tool.authorize ? { web: await this.webAccess(run), saveFile: (file) => this.saveFile(run, file) } : {}),
       };
       const result = await this.withTimeout(tool, (signal) => tool.execute(input, { ...context, signal }));
@@ -237,6 +239,38 @@ export class ToolGateway {
       trustedText: [title, description, JSON.stringify(input), run.agent.systemPrompt].join('\n'),
       // The input of a team step holds the results of other agents.
       seenText: [run.input, ...calls.map(({ output }) => output)].map((value) => JSON.stringify(value)).join('\n'),
+    };
+  }
+
+  /** Everything here is limited to the workspace and project of the run. */
+  private workspaceData(run: RunWithTaskAndAgent): WorkspaceData {
+    const { prisma, integrations } = this.deps;
+    const { workspaceId } = run.project;
+    const userId = credentialsUserId(run);
+    return {
+      searchKnowledge: (input) =>
+        searchKnowledge(integrations, { workspaceId, userId, projectId: run.projectId, runId: run.id, agentId: run.agentId }, { ...input, projectId: run.projectId }),
+      proposeMemory: async ({ content, about }) => {
+        const scope = about === 'person' ? { scope: 'user', userId } : { scope: 'project', projectId: run.projectId };
+        const same = { workspaceId, ...scope, content: { equals: content, mode: 'insensitive' as const } };
+        if (await prisma.memory.findFirst({ where: same, select: { id: true } })) return 'known';
+        const user = await prisma.user.findUnique({ where: { id: userId }, select: { email: true } });
+        await prisma.memory.create({
+          data: { workspaceId, ...scope, content, status: 'proposed', sourceRunId: run.id, createdByEmail: user?.email ?? 'deleted user' },
+        });
+        return 'proposed';
+      },
+      searchResults: async (query) => {
+        const rows = await prisma.$queryRaw<Array<{ runId: string; title: string; finishedAt: Date; text: string }>>`
+          SELECT r."id" AS "runId", t."title", r."finishedAt", left(r."output"->>'content', 2000) AS "text"
+          FROM "AgentRun" r JOIN "Task" t ON t."id" = r."taskId",
+               LATERAL to_tsvector('english', t."title" || ' ' || coalesce(r."output"->>'content', '')) AS document,
+               LATERAL (SELECT replace(plainto_tsquery('english', ${query})::text, '&', '|')::tsquery AS q) AS search
+          WHERE r."projectId" = ${run.projectId} AND r."status" = 'completed' AND r."parentRunId" IS NULL AND r."id" <> ${run.id}
+            AND r."output"->>'content' IS NOT NULL AND document @@ search.q
+          ORDER BY ts_rank_cd(document, search.q) DESC, r."finishedAt" DESC LIMIT 5`;
+        return rows.map((row) => ({ ...row, finishedAt: row.finishedAt.toISOString() }));
+      },
     };
   }
 

@@ -52,6 +52,14 @@ The **platform admin** (the first account) also controls built-in agents and the
 - Hidden text is dropped. Typical orders to an AI are marked with a warning. This finds common cases, not all.
 - Website rules apply to pages, also in frames. Images and scripts of an allowed page can come from other public sites.
 
+## Memory and knowledge
+
+- A note about a person is visible only to that person. Its text is not written to the audit trail. Runs that this person starts can repeat it, and the workspace can read those runs.
+- Agents cannot change what other runs get: they only suggest notes.
+- Passages from documents are outside content. Agents are told to treat them as data.
+- Runs find only documents of their own project and documents for all projects.
+- The text of a document and each search question go to Cloudflare to create vectors.
+
 ## Known gaps
 
 - An agent that reads private data and the web in the same run can still be misled. Give such agents few tools, and keep approvals on.

@@ -60,6 +60,8 @@ export interface AgentProfileDto {
   temperature: number | null;
   tools: string[];
   skills: Array<{ skillId: string; name: string; version: number | null; enabled: boolean }>;
+  /** Gets saved notes with each task. */
+  useMemory: boolean;
   enabled: boolean;
   createdAt: string;
   updatedAt: string;

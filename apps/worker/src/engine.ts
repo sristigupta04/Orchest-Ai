@@ -26,7 +26,7 @@ import { credentialsUserId, ModelGateway, type RunWithTaskAndAgent } from './gat
 import { agentCanAdjust, ToolGateway, type AllowedCall } from './tool-gateway.js';
 import { SkillLibrary } from './skills.js';
 import { advanceTeamRun } from './team.js';
-import { checkIntegrations, parseEncryptionKey, type IntegrationContext } from '@orchestai/shared/node';
+import { checkIntegrations, embedDocument, memoriesForRun, memoryPrompt, parseEncryptionKey, type IntegrationContext } from '@orchestai/shared/node';
 import { createWorkerGitHubAccess, WorkerGitHubTokenError } from './github.js';
 
 export const DEFAULT_RUN_MAX_STEPS = 20;
@@ -199,6 +199,7 @@ export class OrchestrationEngine {
   // ---------------------------------------------------------------------------
 
   async processJob(job: RunJobPayload): Promise<JobOutcome> {
+    if (job.kind === 'index') return this.indexDocument(job.runId);
     try {
       return await this.processRun(job);
     } finally {
@@ -228,6 +229,31 @@ export class OrchestrationEngine {
   /** Work that no job asks for. Runs every minute. */
   async housekeeping(): Promise<void> {
     await checkIntegrations(this.integrations);
+    await this.prisma.memory.deleteMany({ where: { expiresAt: { lt: new Date() } } });
+    // A lost job would leave a document without search by meaning.
+    const waiting = await this.prisma.knowledgeDocument.findMany({
+      where: { status: 'indexing', updatedAt: { lt: new Date(Date.now() - 10 * 60 * 1000) } },
+      select: { id: true },
+      take: 20,
+    });
+    for (const { id } of waiting) {
+      await this.prisma.knowledgeDocument.updateMany({ where: { id }, data: { updatedAt: new Date() } });
+      await this.enqueue({ runId: id, kind: 'index', attempt: 0, reason: 'recovery' });
+    }
+  }
+
+  private async indexDocument(documentId: string): Promise<JobOutcome> {
+    try {
+      return (await embedDocument(this.integrations, documentId)) === 'done' ? { status: 'completed' } : { status: 'skipped', reason: 'document-deleted' };
+    } catch (error) {
+      const message = error instanceof Error ? error.message : String(error);
+      // The words of the document can be searched already. The housekeeping tries again later.
+      await this.prisma.knowledgeDocument.updateMany({
+        where: { id: documentId },
+        data: { note: redactSecrets(`Search by meaning is not ready yet: ${message}`, this.env).slice(0, 500) },
+      });
+      return { status: 'failed', reason: message };
+    }
   }
 
   /** Wakes the team run when one of its steps has ended, whatever way it ended. */
@@ -416,7 +442,17 @@ export class OrchestrationEngine {
     let totalOutput = 0;
     let lastContent = '';
     let lastModel = { provider: agent.provider, model: agent.model };
-    const system = `${agent.systemPrompt}${skills?.prompt ?? ''}${toolSpecs.length > (skills ? 1 : 0) ? UNTRUSTED_CONTENT_RULE : ''}`;
+    const memories = agent.useMemory
+      ? await memoriesForRun(
+          this.prisma,
+          { workspaceId: run.project.workspaceId, userId: credentialsUserId(run), projectId: run.projectId, agentId: agent.id },
+          userMessage,
+        )
+      : [];
+    if (memories.length > 0 && !savedPlan) {
+      await this.log(run.id, 'info', `Gave the agent ${memories.length} saved notes.`, { memoryIds: memories.map(({ id }) => id) });
+    }
+    const system = `${agent.systemPrompt}${memoryPrompt(memories)}${skills?.prompt ?? ''}${toolSpecs.length > (skills ? 1 : 0) ? UNTRUSTED_CONTENT_RULE : ''}`;
 
     for (let iteration = 0; iteration <= maxSteps + 2; iteration += 1) {
       // Fresh cancellation/terminal check at each safe checkpoint.

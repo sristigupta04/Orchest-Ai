@@ -43,6 +43,8 @@ const NAV_GROUPS: Array<{ label: string; items: NavItem[] }> = [
     items: [
       { href: '/agents', label: 'Agents', icon: <Icon path="M12 3v3m-6 3h12a2 2 0 0 1 2 2v7a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2v-7a2 2 0 0 1 2-2Zm4 5h.01M14 13h.01M9 17h6" /> },
       { href: '/skills', label: 'Skills', icon: <Icon path="M4 5a2 2 0 0 1 2-2h13v15H6a2 2 0 0 0-2 2V5Zm0 15a2 2 0 0 0 2 2h13v-4M8 7h7M8 11h5" /> },
+      { href: '/knowledge', label: 'Knowledge', icon: <Icon path="M5 3h9l5 5v13H5V3Zm9 0v5h5M8 13h8M8 17h5" /> },
+      { href: '/memory', label: 'Memory', icon: <Icon path="M6 3h12v18l-6-4-6 4V3Z" /> },
       { href: '/tools', label: 'Tools', icon: <Icon path="M14.7 6.3a4 4 0 0 0-5.4 5.4L4 17l3 3 5.3-5.3a4 4 0 0 0 5.4-5.4l-2.5 2.5-2.4-.6-.6-2.4 2.5-2.5Z" /> },
     ],
   },

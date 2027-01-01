@@ -168,6 +168,15 @@ Each tool declares `access`. A `write` tool changes something outside OrchestAI.
 - `use_skill` does not go through the tool gateway, because it only reads text that the workspace wrote.
 - A test run (`testSkillVersionId`) offers exactly one version, also when the skill is private or off.
 
+## Memory and knowledge (`packages/shared/src/knowledge.ts`)
+
+- **Memory** holds short notes. A run gets the active notes of its workspace, project and agent, and those about the person who started it, up to 5,000 characters. Notes that share words with the task come first.
+- An agent can only suggest a note with the `remember` tool. It counts after a person accepts it. Expired notes are deleted every minute.
+- **Knowledge** holds documents. The API reads the text, splits it at headings and paragraphs into passages of about 1,200 characters, and puts an `index` job in the queue. The worker then asks Cloudflare for one vector per passage (`@cf/baai/bge-m3`).
+- A search joins two lists: PostgreSQL full-text search, and similarity of vectors. For speed, the database first compares one bit per dimension and the best 100 are then compared exactly. This needs no database extension. Move to `pgvector` if a workspace needs more than the limit of 500 documents.
+- Without a Cloudflare account, or when it does not answer, only words are searched and the result says so.
+- **Task memory** is the saved state of a run (`AgentRun.plan`) and the `search_past_results` tool.
+
 ## Tools
 
 - `ToolRegistry` holds executable tools; `ToolDefinition` (DB) holds operator overrides.

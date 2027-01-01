@@ -1,5 +1,6 @@
 'use client';
 
+import { formatBytes } from '@/lib/format';
 import { useEffect, useState } from 'react';
 import { errorMessage, fileUrl } from '@/lib/api';
 import { Card, CardHeader } from './ui';
@@ -37,7 +38,7 @@ function RunFile({ path, file }: { path: string; file: RunFileDto }) {
           {file.mimeType.startsWith('image/') && (
             <img src={url} alt={`Screenshot of ${file.name.replace(/\.jpg$/, '')}`} className="mb-2 max-h-96 rounded-lg border border-slate-200" />
           )}
-          Download {file.name} ({Math.max(1, Math.round(file.size / 1024))} KB)
+          Download {file.name} ({formatBytes(file.size)})
         </a>
       )}
     </li>
