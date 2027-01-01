@@ -431,3 +431,35 @@ export function JsonBlock({ value, className }: { value: unknown; className?: st
     </pre>
   );
 }
+
+/** How much of a limit is used. The colour and the words both change near the limit. */
+export function Meter({ label, value, max, text, hint }: { label: string; value: number; max: number; text: string; hint?: string }) {
+  const id = useId();
+  const share = max > 0 ? value / max : 0;
+  const state = share >= 1 ? 'Used up' : share >= 0.8 ? 'Nearly used up' : null;
+  return (
+    <div>
+      <p id={id} className="flex flex-wrap justify-between gap-x-3 text-sm">
+        <span className="font-medium text-slate-800">{label}</span>
+        <span className="text-slate-600">
+          {text}
+          {state && <span className={cx('ml-1.5 font-medium', share >= 1 ? 'text-rose-700' : 'text-amber-800')}>{state}</span>}
+        </span>
+      </p>
+      <div
+        role="meter"
+        aria-labelledby={id}
+        aria-valuemin={0}
+        aria-valuemax={100}
+        aria-valuenow={Math.min(100, Math.round(share * 100))}
+        className="mt-1.5 h-2 overflow-hidden rounded-full bg-slate-200"
+      >
+        <div
+          className={cx('h-full rounded-full', share >= 1 ? 'bg-rose-600' : share >= 0.8 ? 'bg-amber-600' : 'bg-ocean-600')}
+          style={{ width: value > 0 ? `max(4px, ${Math.min(100, share * 100)}%)` : 0 }}
+        />
+      </div>
+      {hint && <p className="mt-1 text-xs text-slate-500">{hint}</p>}
+    </div>
+  );
+}

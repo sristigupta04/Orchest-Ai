@@ -7,6 +7,7 @@ import { formatTokens, formatUsd } from '@/lib/format';
 import { useAction, useResource } from '@/lib/useResource';
 import type { AiConnectionDto } from '@/lib/types';
 import { ModelChoices } from '@/components/ModelChoices';
+import { UsageLimits, type UsageLimit } from '@/components/UsageLimits';
 import { useWorkspace } from '@/components/workspace';
 import { Button, Card, CardHeader, ErrorBanner, Field, Input, LoadingBlock, PageHeader } from '@/components/ui';
 
@@ -19,6 +20,7 @@ interface ModelSettings {
   prices: Price[];
   budget: { monthlyTokenLimit: number | null; monthlyCostLimitUsd: number | null };
   month: { tokens: number; reportedCostUsd: number; estimatedCostUsd: number };
+  limits: UsageLimit[];
 }
 
 const CLASS_HELP: Record<TaskClass, string> = {
@@ -48,6 +50,7 @@ export default function ModelsPage() {
         <div className="space-y-6">
           <Routes data={settings.data} connections={connections.data.connections} editable={editable} />
           <Budget data={settings.data} editable={editable} onSaved={settings.reload} />
+          <UsageLimits saved={settings.data.limits} editable={editable} onSaved={settings.reload} />
           <Prices data={settings.data} connections={connections.data.connections} editable={editable} />
         </div>
       )}

@@ -9,3 +9,5 @@ export * from './integrations.js';
 export * from './knowledge.js';
 export * from './workflow-runs.js';
 export * from './notifications.js';
+export * from './budgets.js';
+export * from './retention.js';

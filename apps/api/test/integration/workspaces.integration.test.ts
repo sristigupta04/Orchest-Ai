@@ -140,6 +140,23 @@ describe('workspaces and roles', () => {
     expect((await limit(null)).body.tool).toMatchObject({ maxPerHour: 30, policy: { maxPerHour: null } });
   });
 
+  it('lets only owners set how long history stays, and says first what would be deleted', async () => {
+    const path = `/workspaces/${team}/retention`;
+    await t.prisma.auditEvent.create({
+      data: { workspaceId: team, actorUserId: owner.id, actorEmail: 'o', action: 'x.old', targetType: 't', targetId: 'x', createdAt: new Date(Date.now() - 100 * 86_400_000) },
+    });
+    expect((await admin.call('GET', path)).status).toBe(403);
+    expect((await admin.call('PUT', path, { runDays: 30, auditDays: null })).status).toBe(403);
+    expect((await owner.call('PUT', path, { runDays: 1, auditDays: null })).status).toBe(400);
+    expect((await owner.call('GET', `${path}?auditDays=90`)).body).toEqual({ retention: { runDays: null, auditDays: null }, expired: { tasks: 0, chats: 0, auditEvents: 1 } });
+    expect((await owner.call('PUT', path, { runDays: 30, auditDays: 90 })).status).toBe(200);
+    expect((await owner.call('GET', path)).body.retention).toEqual({ runDays: 30, auditDays: 90 });
+    const first = (await owner.call('GET', `/workspaces/${team}/audit?kind=permissions&limit=1`)).body;
+    expect(first).toMatchObject({ more: true, events: [{ action: 'workspace.retention_changed' }] });
+    const second = (await owner.call('GET', `/workspaces/${team}/audit?kind=permissions&limit=1&before=${first.events[0].id}`)).body;
+    expect(second.events[0].id).not.toBe(first.events[0].id);
+  });
+
   it('lists tool calls apart from changes, and only for people who may read the audit trail', async () => {
     await t.prisma.auditEvent.create({
       data: {

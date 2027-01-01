@@ -14,7 +14,7 @@ You create a project, give it a task, and an agent run starts. The worker picks 
 - **Shared state model:** `queued`, `running`, `awaiting_approval`, `completed`, `failed`, `rejected`, `cancelled` in the database, API, worker and UI.
 - **AI providers:** Cloudflare Workers AI is the default and has a free daily allowance. You can also connect Anthropic, OpenAI, Gemini, OpenRouter and any OpenAI-compatible service, with your own API key from **Settings**. `mock` gives fixed test answers and needs no key.
 - **Automatic routing:** pick models per kind of task, with fallbacks. Each run's log explains the choice.
-- **Usage and budgets:** tokens, reported cost and estimated cost per model and agent, with monthly limits.
+- **Usage and budgets:** tokens, reported cost and estimated cost per model and agent, with monthly limits per workspace, provider and member, and warnings at 80%.
 - **Team runs:** a lead agent makes a plan, a person approves it, steps run in parallel, and the lead combines the results.
 - **Workflows:** a visual editor for steps such as agents, models, tools, conditions, approvals and waiting. Start them by hand, on a schedule or with a signed webhook. 12 templates are included.
 - **Chat:** talk to an agent, with tools and approvals inside the chat. Chats are private.

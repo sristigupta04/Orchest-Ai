@@ -5,6 +5,7 @@ import { ROLE_DESCRIPTIONS, WORKSPACE_ROLES, type WorkspaceRoleName } from '@orc
 import { api, getStoredUser } from '@/lib/api';
 import { formatDate } from '@/lib/format';
 import { useAction, useResource } from '@/lib/useResource';
+import { Retention } from '@/components/Retention';
 import { useWorkspace } from '@/components/workspace';
 import {
   Button,
@@ -55,6 +56,7 @@ export default function WorkspacePage() {
         {can('workspace.manage') && <Rename />}
         {team && <People />}
         {can('audit.read') && <Audit />}
+        {can('workspace.delete') && <Retention workspaceId={workspace!.id} />}
         {team && can('workspace.delete') && <DeleteWorkspace />}
       </div>
     </div>
@@ -256,28 +258,80 @@ function People() {
   );
 }
 
+const AUDIT_KINDS = { changes: 'All changes', permissions: 'Permissions and limits', tool_calls: 'Tool calls' } as const;
+type AuditKind = keyof typeof AUDIT_KINDS;
+
+/** Short facts about a change. Lists and objects become their size, because the details can be long. */
+function auditDetails(data: Record<string, unknown>): string {
+  return Object.entries(data)
+    .filter(([, value]) => value !== null && value !== '')
+    .map(([name, value]) => {
+      const label = name.replace(/([A-Z])/g, ' $1').toLowerCase();
+      if (name === 'from' || name === 'to') return `${name} ${String(value)}`;
+      if (Array.isArray(value)) return `${label}: ${value.every((item) => typeof item !== 'object') ? value.join(', ') || 'none' : value.length}`;
+      return `${label}: ${typeof value === 'object' ? JSON.stringify(value) : String(value)}`;
+    })
+    .join(', ');
+}
+
 function Audit() {
   const { workspace } = useWorkspace();
-  const { data, error, reload } = useResource<{ events: AuditEvent[] }>(`/workspaces/${workspace!.id}/audit?limit=50`);
+  const [kind, setKind] = useState<AuditKind>('changes');
+  const path = `/workspaces/${workspace!.id}/audit?limit=50&kind=${kind}`;
+  const { data, error, reload } = useResource<{ more: boolean; events: AuditEvent[] }>(path);
+  const [older, setOlder] = useState<{ path: string; more: boolean; events: AuditEvent[] } | null>(null);
+  const load = useAction();
+  const extra = older?.path === path ? older : null;
+  const events = [...(data?.events ?? []), ...(extra?.events ?? [])];
   return (
     <Card>
-      <CardHeader title="Audit trail" description="The last 50 changes to members, tools, models and deletions." />
+      <CardHeader
+        title="Audit trail"
+        description="Who changed what, and which tools agents used. The newest entry is first."
+        action={
+          <Select aria-label="Kind of entries" value={kind} onChange={(event) => setKind(event.target.value as AuditKind)}>
+            {Object.entries(AUDIT_KINDS).map(([value, label]) => (
+              <option key={value} value={value}>
+                {label}
+              </option>
+            ))}
+          </Select>
+        }
+      />
       {error && <ErrorBanner message={error} onRetry={() => void reload()} />}
       {!data && !error && <LoadingBlock />}
-      {data?.events.length === 0 && <EmptyState title="No changes recorded yet" />}
-      <ul className="max-h-96 divide-y divide-slate-100 overflow-y-auto">
-        {data?.events.map((event) => (
-          <li key={event.id} className="px-5 py-3 text-sm">
-            <div className="flex flex-wrap justify-between gap-2">
-              <span className="font-medium text-slate-800">{event.action.replace('.', ': ').replaceAll('_', ' ')}</span>
-              <span className="text-xs text-slate-500">{formatDate(event.createdAt)}</span>
-            </div>
-            <p className="break-words text-xs text-slate-500">
-              {event.actorEmail} {Object.keys(event.data).length > 0 && JSON.stringify(event.data)}
-            </p>
-          </li>
-        ))}
-      </ul>
+      {data?.events.length === 0 && <EmptyState title="Nothing recorded yet" />}
+      <div className="max-h-96 overflow-y-auto" tabIndex={0} role="region" aria-label="Audit trail entries">
+        <ul className="divide-y divide-slate-100">
+          {events.map((event) => (
+            <li key={event.id} className="px-5 py-3 text-sm">
+              <div className="flex flex-wrap justify-between gap-2">
+                <span className="font-medium text-slate-800">{event.action.replace('.', ': ').replaceAll('_', ' ')}</span>
+                <span className="text-xs text-slate-500">{formatDate(event.createdAt)}</span>
+              </div>
+              <p className="break-words text-xs text-slate-500">{[event.actorEmail, auditDetails(event.data)].filter(Boolean).join(', ')}</p>
+            </li>
+          ))}
+        </ul>
+        {(extra ?? data)?.more && (
+          <div className="p-4 text-center">
+            <Button
+              variant="secondary"
+              size="sm"
+              loading={load.busy}
+              onClick={() =>
+                void load.run(async () => {
+                  const next = await api<{ more: boolean; events: AuditEvent[] }>(`${path}&before=${events.at(-1)!.id}`);
+                  setOlder({ path, more: next.more, events: [...(extra?.events ?? []), ...next.events] });
+                })
+              }
+            >
+              Show older entries
+            </Button>
+          </div>
+        )}
+      </div>
+      {load.error && <ErrorBanner message={load.error} />}
     </Card>
   );
 }

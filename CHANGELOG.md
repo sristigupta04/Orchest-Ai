@@ -1,8 +1,11 @@
 # Changelog
 
-## Unreleased (V2, phases 1 to 14)
+## Unreleased (V2, phases 1 to 15)
 
 ### Added
+- Usage by provider, project, workflow, purpose and member, with average time per call.
+- Monthly limits for one provider or one member, and warnings at 80% and 100%.
+- Data retention for runs, chats and the audit trail. A filter for permission changes in the audit trail.
 - Chat with one agent, with memory of the chat, tools, approvals, files and a stop button. Chats are private.
 - Notifications for approvals, finished and failed runs, and schedules or connections that stopped working.
 - Tasks page with search, filters and "Run again". Logs page for the whole workspace.
@@ -33,6 +36,7 @@
 - Run leases and a recovery sweep for team runs.
 
 ### Changed
+- `GET /usage` returns `groups` instead of `byModel` and `byAgent`.
 - Answers show headings, lists, tables and links. Images in answers are not loaded.
 - Stopping a run also ends a model call that is in progress. Before, it waited for the answer.
 - The menu is grouped. "Dashboard" is now "Overview".

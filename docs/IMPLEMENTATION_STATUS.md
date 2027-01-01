@@ -20,7 +20,7 @@ Last checked: 2027-01-01. States: **Done** (built and tested), **Partial**, **Mi
 | 12 | Memory and knowledge | Done | Live: four real documents, search by words and meaning with Cloudflare, and an agent run that cited them |
 | 13 | Visual workflow engine | Done | Live: four templates, a schedule and a signed webhook. See below |
 | 14 | Product screens | Done | Chat, tasks, logs, notifications and the overview were added. Every built feature has a screen |
-| 15 | Observability | Partial | Usage page, audit trail and run logs. No traces or alerts |
+| 15 | Usage, limits and governance | Done | Limits and warnings were checked with the real model. No traces for outside tools such as OpenTelemetry |
 | 16 | Production readiness | Partial | No load test, deployment guide, backups or CI |
 
 ## What was added in V2
@@ -36,7 +36,8 @@ Last checked: 2027-01-01. States: **Done** (built and tested), **Partial**, **Mi
 | Cloudflare Workers AI, the default provider | `/ai-connections`, `/ai-connections/shared/test` | Settings, Usage | `shared/src/providers/index.ts` |
 | Providers: Anthropic, OpenAI, Gemini, OpenRouter, custom | `/ai-connections` | Settings | `shared/src/catalog.ts` |
 | Automatic routing, fallbacks, health ordering | `/models/routes` | Models, Agents | `shared/src/routing.ts`, `worker/src/gateway.ts` |
-| Usage, prices, monthly budgets | `/usage`, `/models` | Usage, Models | `routes/models.ts` |
+| Usage, prices, budgets, limits for providers and members, warnings | `/usage`, `/models` | Usage, Models | `routes/models.ts`, `shared/src/budgets.ts`, `worker/src/gateway.ts` |
+| Data retention, permission history | `/workspaces/:id/retention`, `/workspaces/:id/audit?kind=` | Workspace | `shared/src/retention.ts` |
 | Team runs with an approved plan | `/tasks` with `mode: "team"` | New task, Run details | `shared/src/plan.ts`, `worker/src/team.ts` |
 | Skills: versions, import and export as `SKILL.md`, test runs | `/skills` | Skills, Agents | `worker/src/skills.ts`, `routes/skills.ts`, `shared/src/skill-file.ts` |
 | MCP servers | `/mcp/servers` | MCP servers | `shared/src/mcp.ts`, `shared/src/integrations.ts` |
@@ -64,14 +65,15 @@ Last checked: 2027-01-01. States: **Done** (built and tested), **Partial**, **Mi
 - `20270108090000_memory_and_knowledge`: adds three tables, one column and a full-text index. Three columns of `UsageRecord` may now be empty.
 - `20270109090000_workflows`: adds tables for workflows and API keys.
 - `20270110090000_chat_and_notifications`: adds two tables and one column.
+- `20270111090000_limits_and_retention`: adds one table and two columns. Nothing is deleted until an owner sets a time.
 
 ## Test evidence
 
 | Suite | Tests | Uses |
 | --- | --- | --- |
 | Shared | 106 | No infrastructure |
-| API | 84 | Real PostgreSQL, fake job queue |
-| Worker | 63 | Real PostgreSQL and RabbitMQ, fake network replies |
+| API | 86 | Real PostgreSQL, fake job queue |
+| Worker | 66 | Real PostgreSQL and RabbitMQ, fake network replies |
 
 A browser run on the real local stack (web, API, worker, PostgreSQL, RabbitMQ) covered: sign in, team creation, AI connection, routing with a failing first model, team plan, invitation of a second person, approval by that person, completion, usage and audit trail. The AI in that run was the mock provider and a local stand-in server. The script is not part of the repository.
 

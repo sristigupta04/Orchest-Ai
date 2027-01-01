@@ -60,12 +60,16 @@ describe('models, usage and team runs API', () => {
     });
     const { body } = await owner.call('GET', '/usage?days=7');
     expect(body.daily).toHaveLength(7);
-    expect(body.daily.at(-1)).toMatchObject({ tokens: 15, calls: 2 });
-    expect(body.byModel).toMatchObject([{ calls: 2, failedCalls: 1, estimatedCostUsd: 0.5, reportedCostUsd: null }]);
-    expect(body.byAgent[0].agentName).toBe('Lead');
-    expect((await outsider.call('GET', '/usage')).body.byModel).toEqual([]);
+    expect(body.daily.at(-1)).toMatchObject({ inputTokens: 10, outputTokens: 5, calls: 2 });
+    expect(body.total).toMatchObject({ calls: 2, latencyMs: 20 });
+    for (const group of ['provider', 'agent', 'project', 'purpose', 'member']) expect(body.groups[group]).toMatchObject([{ calls: 2, inputTokens: 10 }]);
+    expect(body.groups.workflow).toEqual([]);
+    expect(body.groups.model).toMatchObject([{ calls: 2, failedCalls: 1, estimatedCostUsd: 0.5, reportedCostUsd: null }]);
+    expect(body.groups.agent[0].name).toBe('Lead');
+    expect(body.groups.member[0].name).toBe('You');
+    expect((await outsider.call('GET', '/usage')).body).toMatchObject({ total: null, groups: { model: [], member: [] } });
     expect(body.cloudflareToday).toBeNull();
-    const row = await t.prisma.usageRecord.findFirstOrThrow();
+    const row = await t.prisma.usageRecord.findFirstOrThrow({ where: { ok: true } });
     const cloudflare = { ...row, provider: 'cloudflare', neurons: 2.5 };
     await t.prisma.usageRecord.createMany({
       data: [
@@ -74,6 +78,32 @@ describe('models, usage and team runs API', () => {
       ],
     });
     expect((await owner.call('GET', '/usage?days=7')).body.cloudflareToday).toEqual({ neurons: 2.5, freePerDay: 10000 });
+  });
+
+  it('keeps limits for providers and members, and shows them with what is used', async () => {
+    const limits = [
+      { kind: 'member', target: owner.id, tokenLimit: 60, costLimitUsd: null },
+      { kind: 'provider', target: 'openai', tokenLimit: null, costLimitUsd: 2 },
+    ];
+    expect((await owner.call('PUT', '/models/limits', { limits })).status).toBe(200);
+    expect((await owner.call('GET', '/models')).body.limits).toEqual(limits);
+    // The test before this one added a call of yesterday, which is in another month on the first.
+    const usedThisMonth = new Date().getUTCDate() === 1 ? 30 : 45;
+    expect((await owner.call('GET', '/usage')).body.limits).toMatchObject([
+      { kind: 'workspace', measure: 'tokens' },
+      { kind: 'member', name: 'You', measure: 'tokens', used: usedThisMonth, limit: 60 },
+      { kind: 'provider', target: 'openai', measure: 'cost', used: 0.5, limit: 2 },
+    ]);
+    for (const bad of [
+      { kind: 'member', target: outsider.id, tokenLimit: 5, costLimitUsd: null },
+      { kind: 'provider', target: 'nobody', tokenLimit: 5, costLimitUsd: null },
+      { kind: 'provider', target: 'openai', tokenLimit: null, costLimitUsd: null },
+    ]) {
+      expect((await owner.call('PUT', '/models/limits', { limits: [bad] })).status).toBe(400);
+    }
+    expect((await outsider.call('PUT', '/models/limits', { limits: [] }, userWorkspace)).status).toBe(404);
+    const { body } = await owner.call('GET', `/workspaces/${userWorkspace}/audit?kind=permissions`);
+    expect(body.events[0]).toMatchObject({ action: 'models.limits_changed', data: { limits } });
   });
 
   it('saves the models a provider returned, never the key, and needs a URL for custom services', async () => {

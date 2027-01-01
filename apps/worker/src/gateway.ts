@@ -15,7 +15,18 @@ import {
   type ModelChoice,
   type ProviderName,
 } from '@orchestai/shared';
-import { createSafeFetch, decryptSecret, parseEncryptionKey } from '@orchestai/shared/node';
+import {
+  createSafeFetch,
+  decryptSecret,
+  isUsedUp,
+  LIMIT_WARNING,
+  limitAmount,
+  limitStates,
+  monthStart,
+  notify,
+  parseEncryptionKey,
+  type LimitState,
+} from '@orchestai/shared/node';
 
 export type RunWithTaskAndAgent = AgentRun & { task: Task; agent: AgentProfile; project: Project };
 export type GatewayRequest = Omit<LlmRequest, 'model' | 'purpose'> & { purpose: NonNullable<LlmRequest['purpose']> };
@@ -48,6 +59,12 @@ function withDate(system: string, now = new Date()): string {
 
 const STOP_CHECK_MS = 1000;
 
+const budgetError = (state: LimitState) =>
+  new ProviderError(
+    'BUDGET_EXCEEDED',
+    `BUDGET_EXCEEDED: ${state.kind === 'workspace' ? 'this workspace' : state.kind === 'provider' ? state.target : 'the person who started this run'} used ${limitAmount(state, state.used)} of ${limitAmount(state, state.limit)} this month.`,
+  );
+
 /** A person stopped the run while a model was answering. */
 export class RunStoppedError extends Error {}
 
@@ -56,8 +73,7 @@ export class ModelGateway {
   constructor(private readonly deps: GatewayDeps) {}
 
   async complete(run: RunWithTaskAndAgent, request: GatewayRequest): Promise<LlmResponse> {
-    await this.assertBudget(run.project.workspaceId);
-    const candidates = await this.candidates(run);
+    const candidates = await this.withinLimits(run, await this.candidates(run));
     if (candidates.length === 0) {
       throw new ProviderError(
         'PROVIDER_NOT_CONFIGURED',
@@ -78,6 +94,8 @@ export class ModelGateway {
         const provider = await this.provider(candidate.provider, credentialsUserId(run));
         const response = await provider.complete({ ...request, system: withDate(request.system), model: candidate.model }, { signal: stop.signal });
         await this.record(run, request.purpose, candidate, Date.now() - started, response);
+        // The answer is there. A missing warning must not lose it.
+        await this.warnAboutLimits(run, candidate.provider).catch(() => undefined);
         if (candidates.length > 1) {
           await this.deps.log(run.id, 'info', `Chose ${candidate.provider}/${candidate.model}: ${candidate.reason}.`, {
             tried: candidates.slice(0, index + 1).map(({ provider, model }) => `${provider}/${model}`),
@@ -178,30 +196,43 @@ export class ModelGateway {
   }
 
   /** Checked before each call. Calls already running in parallel can go slightly over the limit. */
-  private async assertBudget(workspaceId: string): Promise<void> {
+  /** Leaves out providers whose own limit is used up. Ends the run when the workspace or the person has no budget left. */
+  private async withinLimits<T extends ModelChoice>(run: RunWithTaskAndAgent, candidates: T[]): Promise<T[]> {
+    const states = await limitStates(this.deps.prisma, run.project.workspaceId, {
+      userId: credentialsUserId(run),
+      providers: [...new Set(candidates.map(({ provider }) => provider))],
+    });
+    const usedUp = states.filter(isUsedUp);
+    const everything = usedUp.find(({ kind }) => kind !== 'provider');
+    if (everything) throw budgetError(everything);
+    const blocked = new Map(usedUp.map((state) => [state.target, state]));
+    const left = candidates.filter(({ provider }) => !blocked.has(provider));
+    if (left.length === 0 && candidates.length > 0) throw budgetError(blocked.get(candidates[0]!.provider)!);
+    if (left.length < candidates.length) await this.deps.log(run.id, 'warn', `Skipped ${[...blocked.keys()].join(', ')}: the monthly limit for this provider is used up.`);
+    return left;
+  }
+
+  /** Once per month for each limit, at 80% and when it is used up. */
+  private async warnAboutLimits(run: RunWithTaskAndAgent, provider: string): Promise<void> {
     const { prisma } = this.deps;
-    const workspace = await prisma.workspace.findUniqueOrThrow({ where: { id: workspaceId } });
-    if (workspace.monthlyTokenLimit === null && workspace.monthlyCostLimitUsd === null) return;
-    const now = new Date();
-    const since = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), 1));
-    const where = { workspaceId, createdAt: { gte: since } };
-    const [tokens, estimatedOnly] = await Promise.all([
-      prisma.usageRecord.aggregate({ where, _sum: { inputTokens: true, outputTokens: true, reportedCostUsd: true } }),
-      prisma.usageRecord.aggregate({ where: { ...where, reportedCostUsd: null }, _sum: { estimatedCostUsd: true } }),
-    ]);
-    const used = (tokens._sum.inputTokens ?? 0) + (tokens._sum.outputTokens ?? 0);
-    const cost = (tokens._sum.reportedCostUsd ?? 0) + (estimatedOnly._sum.estimatedCostUsd ?? 0);
-    if (workspace.monthlyTokenLimit !== null && used >= workspace.monthlyTokenLimit) {
-      throw new ProviderError(
-        'BUDGET_EXCEEDED',
-        `BUDGET_EXCEEDED: this workspace used ${used} of its ${workspace.monthlyTokenLimit} tokens this month.`,
-      );
-    }
-    if (workspace.monthlyCostLimitUsd !== null && cost >= workspace.monthlyCostLimitUsd) {
-      throw new ProviderError(
-        'BUDGET_EXCEEDED',
-        `BUDGET_EXCEEDED: this workspace spent $${cost.toFixed(2)} of its $${workspace.monthlyCostLimitUsd.toFixed(2)} budget this month.`,
-      );
+    const { workspaceId } = run.project;
+    const userId = credentialsUserId(run);
+    const month = monthStart().toISOString().slice(0, 7);
+    for (const state of await limitStates(prisma, workspaceId, { userId, providers: [provider] })) {
+      const share = state.used / state.limit;
+      if (share < LIMIT_WARNING) continue;
+      const used = isUsedUp(state);
+      const whose = state.kind === 'workspace' ? 'The workspace budget' : state.kind === 'provider' ? `The limit for ${state.target}` : 'The limit for one member';
+      const message = {
+        workspaceId,
+        kind: 'budget' as const,
+        title: used ? `${whose} is used up` : `${whose} is at ${Math.floor(share * 100)}%`,
+        detail: `${limitAmount(state, state.used)} of ${limitAmount(state, state.limit)} this month.${used ? ' New model calls are refused until the next month or until the limit is raised.' : ''}`,
+        href: '/usage',
+        key: `budget:${workspaceId}:${state.kind}:${state.target}:${state.measure}:${month}:${used ? 100 : 80}`,
+      };
+      await notify(prisma, { permission: 'models.manage' }, message);
+      if (state.kind === 'member') await notify(prisma, { userId: state.target }, { ...message, title: message.title.replace('The limit for one member', 'Your limit') });
     }
   }
 

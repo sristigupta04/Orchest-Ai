@@ -1,39 +1,70 @@
 'use client';
 
+import Link from 'next/link';
 import { useState } from 'react';
+import { PROVIDER_CATALOG, type ConnectableProvider } from '@orchestai/shared/client';
 import { formatTokens, formatUsd } from '@/lib/format';
 import { useResource } from '@/lib/useResource';
-import type { ModelUsageDto, UsageSums } from '@/lib/types';
-import { Card, CardHeader, EmptyState, ErrorBanner, LoadingBlock, PageHeader, Select, StatCard } from '@/components/ui';
+import { BarChart } from '@/components/BarChart';
+import { Card, CardHeader, EmptyState, ErrorBanner, LoadingBlock, Meter, PageHeader, Select, StatCard } from '@/components/ui';
+import { useWorkspace } from '@/components/workspace';
 
-interface Day {
-  day: string;
-  tokens: number;
+interface Sums {
   calls: number;
+  failedCalls: number;
+  inputTokens: number;
+  outputTokens: number;
+  latencyMs: number;
+  /** Null means unknown, which is not the same as zero. */
+  reportedCostUsd: number | null;
+  estimatedCostUsd: number | null;
+}
+const GROUPS = {
+  model: 'Model',
+  provider: 'Provider',
+  agent: 'Agent',
+  project: 'Project',
+  workflow: 'Workflow',
+  purpose: 'Purpose',
+  member: 'Member',
+} as const;
+type Group = keyof typeof GROUPS;
+
+interface Limit {
+  kind: 'workspace' | 'provider' | 'member';
+  target: string;
+  name: string;
+  measure: 'tokens' | 'cost';
+  used: number;
+  limit: number;
 }
 interface Usage {
-  days: number;
   cloudflareToday: { neurons: number; freePerDay: number } | null;
-  daily: Day[];
-  byModel: Array<ModelUsageDto & { failedCalls: number; averageLatencyMs: number }>;
-  byAgent: Array<UsageSums & { agentId: string; agentName: string; calls: number }>;
+  daily: Array<{ day: string; inputTokens: number; outputTokens: number; calls: number }>;
+  total: Sums | null;
+  limits: Limit[];
+  groups: Record<Group, Array<Sums & { key: string; name: string }>>;
 }
 
-const tokens = (row: UsageSums) => (row.inputTokens ?? 0) + (row.outputTokens ?? 0);
-/** Null when no row has a value, so an unknown cost never shows as zero. */
-const sum = (rows: UsageSums[], field: keyof UsageSums) =>
-  rows.reduce<number | null>((total, row) => (row[field] === null ? total : (total ?? 0) + row[field]), null);
+const PURPOSES: Record<string, string> = {
+  agent: 'Agent steps',
+  plan: 'Team plans',
+  summary: 'Team summaries',
+  embedding: 'Document search',
+  workflow: 'Workflow steps',
+};
+const providerName = (name: string) => PROVIDER_CATALOG[name as ConnectableProvider]?.label ?? name;
+const seconds = ({ latencyMs, calls }: Sums) => `${(latencyMs / Math.max(calls, 1) / 1000).toFixed(1)} s`;
 
 export default function UsagePage() {
   const [days, setDays] = useState(30);
+  const { can } = useWorkspace();
   const { data, error, reload } = useResource<Usage>(`/usage?days=${days}`);
-  const calls = data?.byModel.reduce((total, row) => total + row.calls, 0) ?? 0;
-  const failed = data?.byModel.reduce((total, row) => total + row.failedCalls, 0) ?? 0;
   return (
     <div>
       <PageHeader
         title="Usage"
-        description="Every model call made in this workspace, including failed calls and fallbacks."
+        description="Every model call in this workspace, including chats, failed calls and fallbacks."
         actions={
           <Select aria-label="Period" value={days} onChange={(event) => setDays(Number(event.target.value))}>
             <option value={7}>Last 7 days</option>
@@ -44,151 +75,149 @@ export default function UsagePage() {
       />
       {error && <ErrorBanner message={error} onRetry={() => void reload()} />}
       {!data && !error && <LoadingBlock />}
-      {data && calls === 0 && (
-        <Card>
-          <EmptyState title="No model calls in this period" description="Usage appears here after the first agent run." />
-        </Card>
-      )}
-      {data && calls > 0 && (
+      {data && (
         <div className="space-y-6">
-          <div className="grid grid-cols-2 gap-4 xl:grid-cols-4">
-            <StatCard label="Tokens" value={formatTokens(data.byModel.reduce((total, row) => total + tokens(row), 0))} />
-            <StatCard label="Model calls" value={calls} hint={`${failed} failed`} accent={failed ? 'rose' : 'slate'} />
-            <StatCard label="Reported cost" value={formatUsd(sum(data.byModel, 'reportedCostUsd'))} hint="Returned by providers" />
-            <StatCard label="Estimated cost" value={formatUsd(sum(data.byModel, 'estimatedCostUsd'))} hint="From prices you entered" />
-          </div>
-          {data.cloudflareToday && <FreeAllowance {...data.cloudflareToday} />}
-          <DailyTokens days={data.daily} />
-          <UsageTable
-            title="By model"
-            head="Model"
-            rows={data.byModel.map((row) => ({
-              key: `${row.provider}/${row.model}`,
-              name: `${row.provider}/${row.model}`,
-              note: `${row.failedCalls} failed, ${(row.averageLatencyMs / 1000).toFixed(1)} s on average`,
-              ...row,
-            }))}
-          />
-          <UsageTable title="By agent" head="Agent" rows={data.byAgent.map((row) => ({ key: row.agentId, name: row.agentName, ...row }))} />
+          {data.total ? (
+            <Totals total={data.total} />
+          ) : (
+            <Card>
+              <EmptyState title="No model calls in this period" description="Usage appears here after the first agent run." />
+            </Card>
+          )}
+          <Limits data={data} editable={can('models.manage')} />
+          {data.total && (
+            <>
+              <BarChart
+                title="Tokens per day"
+                description="Days in UTC"
+                series={[
+                  { name: 'Input tokens', color: '#1279b8' },
+                  { name: 'Output tokens', color: '#b45309' },
+                ]}
+                days={data.daily.map(({ day, inputTokens, outputTokens }) => ({ day, values: [inputTokens, outputTokens] }))}
+                format={formatTokens}
+                note={(index) => `${data.daily[index]!.calls} calls`}
+              />
+              <Breakdown groups={data.groups} seesMembers={can('models.manage')} />
+            </>
+          )}
         </div>
       )}
     </div>
   );
 }
 
-function FreeAllowance({ neurons, freePerDay }: { neurons: number; freePerDay: number }) {
-  const percent = Math.min(100, (neurons / freePerDay) * 100);
+function Totals({ total }: { total: Sums }) {
   return (
-    <Card>
-      <CardHeader
-        title="Cloudflare free allowance today"
-        description="Used by this workspace. Other workspaces and apps on the same Cloudflare account share the allowance. It resets at 00:00 UTC."
-      />
-      <div className="p-5">
-        <p className="text-sm text-slate-700">
-          <span className="font-semibold text-slate-900">{neurons.toLocaleString(undefined, { maximumFractionDigits: 1 })}</span> of{' '}
-          {freePerDay.toLocaleString()} neurons
-        </p>
-        <div
-          role="progressbar"
-          aria-label="Cloudflare free allowance used today"
-          aria-valuemin={0}
-          aria-valuemax={100}
-          aria-valuenow={Math.round(percent)}
-          className="mt-2 h-2 overflow-hidden rounded-full bg-slate-100"
-        >
-          <div className="h-full rounded-full bg-ocean-600" style={{ width: neurons > 0 ? `max(4px, ${percent}%)` : 0 }} />
-        </div>
-      </div>
-    </Card>
+    <div className="grid grid-cols-2 gap-4 xl:grid-cols-4">
+      <StatCard label="Tokens" value={formatTokens(total.inputTokens + total.outputTokens)} hint={`${formatTokens(total.inputTokens)} in, ${formatTokens(total.outputTokens)} out`} />
+      <StatCard label="Model calls" value={total.calls} hint={`${total.failedCalls} failed, ${seconds(total)} on average`} accent={total.failedCalls ? 'rose' : 'slate'} />
+      <StatCard label="Reported cost" value={formatUsd(total.reportedCostUsd)} hint="Returned by providers" />
+      <StatCard label="Estimated cost" value={formatUsd(total.estimatedCostUsd)} hint="From prices you entered" />
+    </div>
   );
 }
 
-function DailyTokens({ days }: { days: Day[] }) {
-  const [active, setActive] = useState<Day | null>(null);
-  const max = Math.max(...days.map((day) => day.tokens), 1);
-  const label = (day: string) =>
-    new Date(`${day}T00:00:00Z`).toLocaleDateString(undefined, { month: 'short', day: 'numeric', timeZone: 'UTC' });
+function Limits({ data, editable }: { data: Usage; editable: boolean }) {
+  const free = data.cloudflareToday;
   return (
     <Card>
       <CardHeader
-        title="Tokens per day"
-        description="Days in UTC"
+        title="Limits"
+        description="Limits count from the first day of the month, UTC. Admins are told at 80% and when a limit is used up."
         action={
-          <p className="h-4 text-xs text-slate-600" aria-live="polite">
-            {active && `${label(active.day)}: ${active.tokens.toLocaleString()} tokens in ${active.calls} calls`}
-          </p>
+          editable && (
+            <Link href="/models" className="text-sm font-medium text-ocean-700 hover:underline">
+              Change limits
+            </Link>
+          )
         }
       />
-      <div className="p-5">
-        <p className="mb-1 text-xs text-slate-500">{formatTokens(max)}</p>
-        <div className="flex h-40 items-stretch gap-0.5 border-b border-t border-slate-200 border-t-slate-100" onMouseLeave={() => setActive(null)}>
-          {days.map((day) => (
-            <button
-              key={day.day}
-              type="button"
-              aria-label={`${label(day.day)}: ${day.tokens} tokens in ${day.calls} calls`}
-              onMouseEnter={() => setActive(day)}
-              onFocus={() => setActive(day)}
-              className="flex min-w-0 flex-1 items-end justify-center hover:bg-slate-50 focus-visible:bg-slate-100 focus-visible:outline-none"
-            >
-              <span
-                className="w-full max-w-6 rounded-t bg-ocean-600"
-                style={{ height: day.tokens ? `max(2px, ${(day.tokens / max) * 100}%)` : 0 }}
-              />
-            </button>
-          ))}
-        </div>
-        <div className="mt-1 flex justify-between text-xs text-slate-500">
-          <span>{label(days[0].day)}</span>
-          <span>{label(days[days.length - 1].day)}</span>
-        </div>
+      <div className="grid gap-x-8 gap-y-5 p-5 md:grid-cols-2">
+        {data.limits.length === 0 && <p className="text-sm text-slate-600">No monthly limits are set.</p>}
+        {data.limits.map((limit) => {
+          const amount = (value: number) => (limit.measure === 'tokens' ? `${formatTokens(value)} tokens` : formatUsd(value));
+          return (
+            <Meter
+              key={`${limit.kind}${limit.target}${limit.measure}`}
+              label={limit.kind === 'workspace' ? 'Workspace' : limit.kind === 'provider' ? providerName(limit.target) : limit.name}
+              value={limit.used}
+              max={limit.limit}
+              text={`${amount(limit.used)} of ${amount(limit.limit)}`}
+            />
+          );
+        })}
+        {free && (
+          <Meter
+            label="Cloudflare free allowance today"
+            value={free.neurons}
+            max={free.freePerDay}
+            text={`${free.neurons.toLocaleString(undefined, { maximumFractionDigits: 1 })} of ${free.freePerDay.toLocaleString()} neurons`}
+            hint="Used by this workspace. Everything on the same Cloudflare account shares it."
+          />
+        )}
       </div>
     </Card>
   );
 }
 
-function UsageTable({
-  title,
-  head,
-  rows,
-}: {
-  title: string;
-  head: string;
-  rows: Array<UsageSums & { key: string; name: string; note?: string; calls: number }>;
-}) {
+function Breakdown({ groups, seesMembers }: { groups: Usage['groups']; seesMembers: boolean }) {
+  const [group, setGroup] = useState<Group>('model');
+  const rows = groups[group];
+  const nameOf = (name: string) => (group === 'provider' ? providerName(name) : group === 'purpose' ? (PURPOSES[name] ?? name) : name);
   return (
     <Card>
-      <CardHeader title={title} />
-      <div className="overflow-x-auto">
-        <table className="w-full min-w-[640px] text-left text-sm">
-          <thead className="border-b border-slate-100 text-xs text-slate-500">
-            <tr>
-              <th className="px-5 py-2.5 font-medium">{head}</th>
-              {['Calls', 'Input tokens', 'Output tokens', 'Reported cost', 'Estimated cost'].map((name) => (
-                <th key={name} className="px-5 py-2.5 text-right font-medium">
-                  {name}
-                </th>
-              ))}
-            </tr>
-          </thead>
-          <tbody className="divide-y divide-slate-100 tabular-nums">
-            {rows.map((row) => (
-              <tr key={row.key}>
-                <td className="px-5 py-3">
-                  <p className="font-medium text-slate-800">{row.name}</p>
-                  {row.note && <p className="text-xs text-slate-500">{row.note}</p>}
-                </td>
-                <td className="px-5 py-3 text-right">{row.calls}</td>
-                <td className="px-5 py-3 text-right">{(row.inputTokens ?? 0).toLocaleString()}</td>
-                <td className="px-5 py-3 text-right">{(row.outputTokens ?? 0).toLocaleString()}</td>
-                <td className="px-5 py-3 text-right">{formatUsd(row.reportedCostUsd)}</td>
-                <td className="px-5 py-3 text-right">{formatUsd(row.estimatedCostUsd)}</td>
-              </tr>
+      <CardHeader
+        title={`Usage by ${GROUPS[group].toLowerCase()}`}
+        description={group === 'member' && !seesMembers ? 'Only owners and admins see the usage of other members.' : undefined}
+        action={
+          <Select aria-label="Group by" value={group} onChange={(event) => setGroup(event.target.value as Group)}>
+            {Object.entries(GROUPS).map(([value, label]) => (
+              <option key={value} value={value}>
+                By {label.toLowerCase()}
+              </option>
             ))}
-          </tbody>
-        </table>
-      </div>
+          </Select>
+        }
+      />
+      {rows.length === 0 ? (
+        <EmptyState title="Nothing in this period" />
+      ) : (
+        <div className="overflow-x-auto" tabIndex={0} role="region" aria-label={`Usage by ${GROUPS[group].toLowerCase()}`}>
+          <table className="w-full min-w-[760px] text-left text-sm">
+            <thead className="border-b border-slate-100 text-xs text-slate-500">
+              <tr>
+                <th scope="col" className="px-5 py-2.5 font-medium">
+                  {GROUPS[group]}
+                </th>
+                {['Calls', 'Average time', 'Input tokens', 'Output tokens', 'Reported cost', 'Estimated cost'].map((name) => (
+                  <th key={name} scope="col" className="px-4 py-2.5 text-right font-medium">
+                    {name}
+                  </th>
+                ))}
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-slate-100 tabular-nums">
+              {rows.map((row) => (
+                <tr key={row.key}>
+                  <th scope="row" className="px-5 py-3 text-left font-medium text-slate-800">
+                    {nameOf(row.name)}
+                  </th>
+                  <td className="px-4 py-3 text-right">
+                    {row.calls}
+                    {row.failedCalls > 0 && <span className="block whitespace-nowrap text-xs text-rose-700">{row.failedCalls} failed</span>}
+                  </td>
+                  <td className="px-4 py-3 text-right">{seconds(row)}</td>
+                  <td className="px-4 py-3 text-right">{row.inputTokens.toLocaleString()}</td>
+                  <td className="px-4 py-3 text-right">{row.outputTokens.toLocaleString()}</td>
+                  <td className="px-4 py-3 text-right">{formatUsd(row.reportedCostUsd)}</td>
+                  <td className="px-4 py-3 text-right">{formatUsd(row.estimatedCostUsd)}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
     </Card>
   );
 }

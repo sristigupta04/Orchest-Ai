@@ -199,6 +199,48 @@ describe('model gateway and team runs (PostgreSQL)', () => {
       expect((await t.read()).error).toContain('BUDGET_EXCEEDED');
       expect(requests).toHaveLength(0);
     });
+
+    it('skips a provider whose limit is used up, and stops a member whose limit is used up', async () => {
+      const t = await setup({ fallbacks: [{ provider: 'gemini', model: 'backup' }] });
+      const { workspaceId } = t.project;
+      await prisma.usageLimit.create({ data: { workspaceId, kind: 'provider', target: 'openai', tokenLimit: 100 } });
+      await prisma.usageRecord.create({
+        data: { workspaceId, userId: t.user.id, provider: 'openai', model: 'm', purpose: 'agent', inputTokens: 100, latencyMs: 1, ok: true },
+      });
+      await t.start();
+      expect((await prisma.usageRecord.findMany({ where: { runId: t.run.id } })).map(({ provider }) => provider)).toEqual(['gemini']);
+      expect((await prisma.executionLog.findMany({ where: { runId: t.run.id } })).map(({ message }) => message).join()).toContain('Skipped openai');
+
+      await prisma.usageLimit.create({ data: { workspaceId, kind: 'member', target: t.user.id, tokenLimit: 100 } });
+      const second = await prisma.agentRun.create({
+        data: { projectId: t.project.id, taskId: t.task.id, agentId: t.agents[0].id, createdById: t.user.id, attempt: 2, input: {} },
+      });
+      const before = requests.length;
+      await t.engine.processJob({ runId: second.id, kind: 'start', attempt: 0 });
+      expect((await prisma.agentRun.findUniqueOrThrow({ where: { id: second.id } })).error).toContain('the person who started this run');
+      expect(requests).toHaveLength(before);
+    });
+
+    it('warns once at 80% and once when a budget is used up', async () => {
+      const t = await setup({});
+      const { workspaceId } = t.project;
+      await prisma.workspace.update({ where: { id: workspaceId }, data: { monthlyTokenLimit: 1000 } });
+      await prisma.usageRecord.create({
+        data: { workspaceId, userId: t.user.id, provider: 'openai', model: 'm', purpose: 'agent', inputTokens: 700, latencyMs: 1, ok: true },
+      });
+      // Each call uses 150 tokens: 85%, then 100%, and the third run is refused before the call.
+      const again = async (attempt: number) => {
+        const run = await prisma.agentRun.create({ data: { projectId: t.project.id, taskId: t.task.id, agentId: t.agents[0].id, createdById: t.user.id, attempt, input: {} } });
+        await t.engine.processJob({ runId: run.id, kind: 'start', attempt: 0 });
+      };
+      const titles = async () => (await prisma.notification.findMany({ where: { kind: 'budget' }, orderBy: { createdAt: 'asc' } })).map(({ title }) => title);
+      await t.start();
+      expect(await titles()).toEqual(['The workspace budget is at 85%']);
+      await again(2);
+      await again(3);
+      expect(await titles()).toEqual(['The workspace budget is at 85%', 'The workspace budget is used up']);
+      expect(requests).toHaveLength(2);
+    });
   });
 
   describe('team runs', () => {

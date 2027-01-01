@@ -6,12 +6,14 @@ import {
   canAssignRole,
   idParamSchema,
   inviteMemberSchema,
+  retentionSchema,
   updateMemberSchema,
   webAccessSchema,
   WORKSPACE_PERMISSIONS,
   roleHasPermission,
   workspaceNameSchema,
 } from '@orchestai/shared';
+import { countExpired } from '@orchestai/shared/node';
 import { parseInput } from '../lib/parse.js';
 import { badRequest, conflict, forbidden, notFound } from '../errors.js';
 import { createPersonalWorkspace, recordAudit, requireWorkspace, type WorkspaceAccess } from '../services/access.js';
@@ -22,8 +24,13 @@ const invitationParams = z.object({ id: z.string().min(1).max(64), invitationId:
 const auditQuery = z.object({
   limit: z.coerce.number().int().min(1).max(200).default(50),
   /** Tool calls are listed apart from changes, because there are many more of them. */
-  kind: z.enum(['changes', 'tool_calls']).default('changes'),
+  kind: z.enum(['changes', 'permissions', 'tool_calls']).default('changes'),
+  before: z.string().max(64).optional(),
 });
+
+const retentionQuery = z.object({ runDays: z.coerce.number().int().min(7).max(3650).optional(), auditDays: z.coerce.number().int().min(7).max(3650).optional() });
+/** Changes to who may do what, and to what agents may use or spend. */
+const PERMISSION_ACTIONS = ['member.', 'invitation.', 'tool.', 'web_access.', 'api_key.', 'plugin.', 'mcp', 'models.budget', 'models.limits', 'workspace.retention', 'workflow.webhook_secret', 'workflow.turned'];
 
 const hashToken = (token: string) => createHash('sha256').update(token).digest('hex');
 
@@ -298,18 +305,42 @@ export async function workspaceRoutes(app: FastifyInstance): Promise<void> {
 
   app.get('/workspaces/:id/audit', auth, async (request) => {
     const { id } = parseInput(idParamSchema, request.params);
-    const { limit, kind } = parseInput(auditQuery, request.query);
+    const { limit, kind, before } = parseInput(auditQuery, request.query);
     await requireWorkspace(app, request.user!.id, id, 'audit.read');
     const events = await app.prisma.auditEvent.findMany({
       where: {
         workspaceId: id,
         ...(kind === 'tool_calls'
           ? { action: { startsWith: 'tool_call.' } }
-          : { NOT: { action: { startsWith: 'tool_call.' } } }),
+          : kind === 'permissions'
+            ? { OR: PERMISSION_ACTIONS.map((prefix) => ({ action: { startsWith: prefix } })) }
+            : { NOT: { action: { startsWith: 'tool_call.' } } }),
       },
-      orderBy: { createdAt: 'desc' },
-      take: limit,
+      orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
+      ...(before ? { cursor: { id: before }, skip: 1 } : {}),
+      take: limit + 1,
     });
-    return { events };
+    return { more: events.length > limit, events: events.slice(0, limit) };
+  });
+
+  app.get('/workspaces/:id/retention', auth, async (request) => {
+    const { id } = parseInput(idParamSchema, request.params);
+    const query = parseInput(retentionQuery, request.query);
+    await requireWorkspace(app, request.user!.id, id, 'workspace.delete');
+    const { runRetentionDays, auditRetentionDays } = await app.prisma.workspace.findUniqueOrThrow({ where: { id } });
+    const saved = { runDays: runRetentionDays, auditDays: auditRetentionDays };
+    return { retention: saved, expired: await countExpired(app.prisma, id, { runDays: query.runDays ?? null, auditDays: query.auditDays ?? null }) };
+  });
+
+  /** Only owners: a shorter time deletes history, also the history of what admins did. */
+  app.put('/workspaces/:id/retention', auth, async (request) => {
+    const { id } = parseInput(idParamSchema, request.params);
+    const retention = parseInput(retentionSchema, request.body);
+    await requireWorkspace(app, request.user!.id, id, 'workspace.delete');
+    await app.prisma.$transaction(async (tx) => {
+      await tx.workspace.update({ where: { id }, data: { runRetentionDays: retention.runDays, auditRetentionDays: retention.auditDays } });
+      await recordAudit(tx, request.user!, { workspaceId: id, action: 'workspace.retention_changed', targetType: 'workspace', targetId: id, data: { ...retention } });
+    });
+    return { retention };
   });
 }

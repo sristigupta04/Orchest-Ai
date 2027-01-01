@@ -115,7 +115,8 @@ Returns `{ user: { id, email, name, role, createdAt } }`.
 | `PUT` | `/models/routes` | admin | `{ routes: [{ taskClass, choices: [{ provider, model }] }] }`. Replaces all routes |
 | `PUT` | `/models/prices` | admin | `{ prices: [{ provider, model, inputUsdPerMillion, outputUsdPerMillion }] }`. Replaces all prices |
 | `PUT` | `/models/budget` | admin | `{ monthlyTokenLimit, monthlyCostLimitUsd }`. `null` means no limit |
-| `GET` | `/usage?days=` | viewer | 1 to 90 days: `daily`, `byModel`, `byAgent`, `cloudflareToday` |
+| `GET` | `/usage?days=` | viewer | 1 to 90 days. `total`, `daily`, `limits`, `cloudflareToday` and `groups` by `model`, `provider`, `agent`, `project`, `workflow`, `purpose` and `member`. Viewers and members see only themselves under `member`. A cost of `null` means unknown |
+| `PUT` | `/models/limits` | admin | `{ limits: [{ kind: "provider" \| "member", target, tokenLimit, costLimitUsd }] }` replaces all limits. They count per calendar month in UTC |
 
 `taskClass`: `general`, `coding`, `research`, `writing`, `analysis`.
 

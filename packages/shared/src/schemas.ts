@@ -221,7 +221,18 @@ export const modelPricesSchema = z.object({
       message: 'List each model once',
     }),
 });
-export const budgetSchema = z.object({
-  monthlyTokenLimit: z.number().int().min(1).max(2_000_000_000).nullable(),
-  monthlyCostLimitUsd: z.number().positive().max(1_000_000).nullable(),
+const tokenLimit = z.number().int().min(1).max(2_000_000_000).nullable();
+const costLimit = z.number().positive().max(1_000_000).nullable();
+export const budgetSchema = z.object({ monthlyTokenLimit: tokenLimit, monthlyCostLimitUsd: costLimit });
+export const usageLimitsSchema = z.object({
+  limits: z
+    .array(
+      z
+        .object({ kind: z.enum(['provider', 'member']), target: z.string().min(1).max(64), tokenLimit, costLimitUsd: costLimit })
+        .refine((limit) => limit.tokenLimit !== null || limit.costLimitUsd !== null, 'Enter a token limit or a cost limit'),
+    )
+    .max(200)
+    .refine((limits) => new Set(limits.map(({ kind, target }) => `${kind}:${target}`)).size === limits.length, 'Each provider and member can have one limit'),
 });
+const retentionDays = z.number().int().min(7, 'At least 7 days').max(3650).nullable();
+export const retentionSchema = z.object({ runDays: retentionDays, auditDays: retentionDays });

@@ -32,6 +32,7 @@ import { advanceWorkflow } from './workflow.js';
 import {
   approvalKey,
   checkIntegrations,
+  deleteExpired,
   embedDocument,
   memoriesForRun,
   memoryPrompt,
@@ -315,6 +316,7 @@ export class OrchestrationEngine {
   async housekeeping(): Promise<void> {
     await checkIntegrations(this.integrations);
     await this.announceBrokenConnections();
+    await deleteExpired(this.prisma);
     await this.prisma.memory.deleteMany({ where: { expiresAt: { lt: new Date() } } });
     // A lost job would leave a document without search by meaning.
     const waiting = await this.prisma.knowledgeDocument.findMany({

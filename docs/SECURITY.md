@@ -69,6 +69,15 @@ The **platform admin** (the first account) also controls built-in agents and the
 - A saved API key is encrypted and is sent only to the host it was saved for. Requests that change something need approval.
 - Results of earlier steps are marked as data for the next model.
 
+## Limits, history and retention
+
+- A workspace can limit tokens and cost per month, for everything, for one provider and for one member. The check is before each call, so parallel calls can go slightly over.
+- Document search reports no tokens, so these limits do not stop it.
+- The audit trail has a filter for changes to permissions and limits: roles, invitations, tool rules, website rules, keys, plugins, MCP servers, budgets, schedules and webhooks.
+- Only owners can set how long history stays. The worker then deletes finished runs, chats and audit entries in small batches, once per minute. Work that is still running or waiting for approval stays.
+- Usage records stay, because budgets and reports need them. They hold no text. Notifications are deleted after 90 days.
+- Owners can shorten how long the audit trail is kept. If that is a problem for you, copy the `AuditEvent` table to a system that they cannot change.
+
 ## Chats and notifications
 
 - Only the person who started a chat can read it. It is not in lists, logs, statistics or the search for past results.

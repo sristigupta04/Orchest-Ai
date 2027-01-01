@@ -97,6 +97,20 @@ model UsageRecord {
   @@index([runId])
 }
 
+/// A monthly limit for one provider or one member, next to the budget of the workspace.
+model UsageLimit {
+  workspaceId  String
+  workspace    Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  /// "provider" or "member"
+  kind         String
+  /// Name of the provider or id of the user.
+  target       String
+  tokenLimit   Int?
+  costLimitUsd Float?
+
+  @@id([workspaceId, kind, target])
+}
+
 /// Ordered models for a kind of task. Used by agents whose provider is "auto".
 model ModelRoute {
   workspaceId String
@@ -192,6 +206,10 @@ model Workspace {
   /// Budgets reset on the first day of each month (UTC). Null means no limit.
   monthlyTokenLimit   Int?
   monthlyCostLimitUsd Float?
+  usageLimits         UsageLimit[]
+  /// Finished runs and chats, and audit events, are deleted after this many days. Null keeps them.
+  runRetentionDays    Int?
+  auditRetentionDays  Int?
   /// Sites that agents may open. Empty means every public site.
   webAllowedDomains   String[]
   webBlockedDomains   String[]

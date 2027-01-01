@@ -105,7 +105,7 @@ Each model call goes through `ModelGateway.complete`:
 3. Move a provider to the end if its last three calls in five minutes all failed.
 4. Try each model in order, with the keys of the person who started the run. For Cloudflare, the server's shared account is used when that person has not connected their own.
 5. Add today's date to the instructions. Models do not know it and otherwise assume an old year.
-6. Save a `UsageRecord` for each call, including failed ones. Reported and estimated cost are separate columns.
+6. Save a `UsageRecord` for each call, including failed ones. Reported and estimated cost are separate columns. Then warn at 80% and 100% of each limit, once a month.
 
 The mock provider is used only when an agent is set to it.
 
