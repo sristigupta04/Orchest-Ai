@@ -65,6 +65,7 @@ export default function WorkflowPage() {
   useEffect(() => void load(), [load]);
 
   const moving = useRef(false);
+  const panel = useRef<HTMLDivElement>(null);
 
   /** One save at a time, so that revisions stay in order. */
   const running = useRef<Promise<void> | null>(null);
@@ -145,6 +146,7 @@ export default function WorkflowPage() {
   const remove = (stepId: string) => {
     edit(removeStep(draft, stepId));
     setSelected(null);
+    panel.current?.focus({ preventScroll: true });
   };
   const act = (task: () => Promise<void>) => action.run(task);
   const post = (path: string, method: 'POST' | 'PUT' = 'POST', body?: object) =>
@@ -221,7 +223,7 @@ export default function WorkflowPage() {
         <Card className="min-w-0 overflow-hidden">
           {canEdit && (
             <div className="flex flex-wrap items-center gap-2 border-b border-slate-100 p-3">
-              <Select aria-label="Add a step" value="" disabled={draft.nodes.length >= WORKFLOW_MAX_STEPS} className="!w-52" onChange={(event) => addStep(event.target.value as WorkflowStepType)}>
+              <Select acts aria-label="Add a step" value="" disabled={draft.nodes.length >= WORKFLOW_MAX_STEPS} className="!w-52" onChange={(event) => addStep(event.target.value as WorkflowStepType)}>
                 <option value="">Add a step…</option>
                 {WORKFLOW_STEP_TYPES.filter((type) => type !== 'trigger').map((type) => (
                   <option key={type} value={type}>
@@ -249,7 +251,7 @@ export default function WorkflowPage() {
             />
           </div>
         </Card>
-        <Card className="xl:max-h-[680px] xl:overflow-y-auto">
+        <Card ref={panel} tabIndex={-1} role="region" aria-label={node ? `Settings of ${node.name || 'the step'}` : 'Steps'} className="focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ocean-600 xl:max-h-[680px] xl:overflow-y-auto">
           {node ? (
             <>
               <CardHeader
@@ -455,6 +457,7 @@ export default function WorkflowPage() {
         description="The draft and all versions are deleted, and its schedule or webhook stops. Past runs stay in the list of runs."
         confirmLabel="Delete"
         loading={action.busy}
+        error={action.error}
         onCancel={() => setDialog(null)}
         onConfirm={() =>
           void act(async () => {

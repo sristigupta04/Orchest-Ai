@@ -258,8 +258,9 @@ export default function IntegrationsPage() {
         description="The saved key is deleted and agents lose these tools. The key still works at the service until you revoke it there."
         confirmLabel="Remove"
         loading={action.busy}
+        error={action.error}
         onCancel={() => setRemoving(null)}
-        onConfirm={() => void change(`/plugins/${removing!.id}`, 'DELETE').then(() => setRemoving(null))}
+        onConfirm={() => void change(`/plugins/${removing!.id}`, 'DELETE').then((done) => done && setRemoving(null))}
       />
     </div>
   );

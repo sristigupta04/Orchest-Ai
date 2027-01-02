@@ -216,7 +216,7 @@ export default function DashboardPage() {
                         href={`/runs/${entry.runId}`}
                         className="mt-1 inline-block text-xs font-medium text-ocean-700 hover:text-ocean-800"
                       >
-                        Open run →
+                        Open run<span className="sr-only">: {entry.message}</span> →
                       </Link>
                     </li>
                   ))}

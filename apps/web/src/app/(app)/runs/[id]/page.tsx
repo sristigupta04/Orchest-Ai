@@ -148,8 +148,11 @@ export default function RunDetailPage() {
         description={`Run ${run.id} · project ${run.projectName ?? '—'}`}
         actions={
           <>
-            <span data-testid="run-status">
-              <StatusBadge status={run.status} />
+            <span role="status">
+              <span className="sr-only">Run status: </span>
+              <span data-testid="run-status">
+                <StatusBadge status={run.status} />
+              </span>
             </span>
             {isActive && !run.parentRun && can('runs.cancel') && (
               <Button
@@ -256,7 +259,7 @@ export default function RunDetailPage() {
             {run.status === 'awaiting_approval' && (
               <p className="text-sm text-slate-600">
                 The run is paused and waits for approval. Review the request below or in the{' '}
-                <Link href="/approvals" className="font-medium text-ocean-700 hover:text-ocean-800">
+                <Link href="/approvals" className="font-medium text-ocean-700 underline hover:text-ocean-800">
                   Approvals page
                 </Link>
                 .
@@ -527,6 +530,7 @@ export default function RunDetailPage() {
         confirmLabel="Cancel run"
         cancelLabel="Keep run"
         loading={cancelling}
+        error={cancelError}
         onCancel={() => setCancelOpen(false)}
         onConfirm={() => void submitCancel()}
         description={
@@ -535,7 +539,6 @@ export default function RunDetailPage() {
               Cancel this run? Pending approvals are cancelled and the tool will not execute. A running step stops at
               the next safe checkpoint.
             </p>
-            {cancelError && <p className="text-sm font-medium text-rose-600">{cancelError}</p>}
           </div>
         }
       />

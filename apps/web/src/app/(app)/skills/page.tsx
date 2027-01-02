@@ -233,7 +233,7 @@ function SkillForm({ skill, onClose, onSaved }: { skill?: SkillDto; onClose: () 
         {!skill && (
           <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
             <Field label="Name" htmlFor="skill-name" error={errors.name}>
-              <Input {...field('name')} placeholder="check-sources" autoFocus />
+              <Input {...field('name')} placeholder="check-sources" data-autofocus />
             </Field>
             <Field label="Who can see it" htmlFor="skill-visibility">
               <Select

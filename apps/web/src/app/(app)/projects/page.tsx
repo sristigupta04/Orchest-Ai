@@ -179,7 +179,7 @@ export default function ProjectsPage() {
                   </Link>
                   {can('projects.write') && (
                     <Button variant="ghost" size="sm" onClick={() => openEdit(project)}>
-                      Edit
+                      Edit<span className="sr-only"> {project.name}</span>
                     </Button>
                   )}
                   {can('projects.delete') && (
@@ -192,7 +192,7 @@ export default function ProjectsPage() {
                         setDeleting(project);
                       }}
                     >
-                      Delete
+                      Delete<span className="sr-only"> {project.name}</span>
                     </Button>
                   )}
                 </div>
@@ -226,7 +226,7 @@ export default function ProjectsPage() {
               onChange={(event) => setForm({ ...form, name: event.target.value })}
               placeholder="e.g. Research Assistant"
               maxLength={100}
-              autoFocus
+              data-autofocus
             />
           </Field>
           <Field label="Description" htmlFor="project-description" error={fieldErrors.description}>
@@ -251,6 +251,7 @@ export default function ProjectsPage() {
         title="Delete project"
         confirmLabel="Delete project"
         loading={deleteLoading}
+        error={deleteError}
         onCancel={() => setDeleting(null)}
         onConfirm={() => void onDelete()}
         description={
@@ -259,7 +260,6 @@ export default function ProjectsPage() {
               Delete <span className="font-semibold text-slate-800">{deleting?.name}</span> together with all its
               tasks, runs, logs and approval records? This cannot be undone.
             </p>
-            {deleteError && <p className="text-sm font-medium text-rose-600">{deleteError}</p>}
           </div>
         }
       />

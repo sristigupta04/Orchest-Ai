@@ -67,7 +67,7 @@ export function BarChart({
             <ul className="flex flex-wrap gap-x-4 gap-y-1 text-xs text-slate-600">
               {series.map(({ name, color }) => (
                 <li key={name} className="flex items-center gap-1.5">
-                  <span className="h-2.5 w-2.5 rounded-sm" style={{ background: color }} aria-hidden="true" />
+                  <span className="h-2.5 w-2.5 rounded-sm forced-color-adjust-none" style={{ background: color }} aria-hidden="true" />
                   {name}
                 </li>
               ))}
@@ -110,7 +110,7 @@ export function BarChart({
                     value > 0 && (
                       <span
                         key={position}
-                        className="w-full max-w-6 shrink-0 last:rounded-t"
+                        className="w-full max-w-6 shrink-0 forced-color-adjust-none last:rounded-t"
                         style={{ background: series[position]!.color, height: `max(2px, calc(${(value / max) * 100}% - 2px))` }}
                       />
                     ),

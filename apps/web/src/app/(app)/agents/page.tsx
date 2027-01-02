@@ -332,16 +332,17 @@ export default function AgentsPage() {
                 <div className="flex items-center gap-1.5">
                   {canWrite && (
                     <Button variant="ghost" size="sm" onClick={() => openDuplicate(agent)}>
-                      Duplicate
+                      Duplicate<span className="sr-only"> {agent.name}</span>
                     </Button>
                   )}
                   {(agent.workspaceId ? canWrite : isPlatformAdmin) && (
                     <>
                   <Button variant="ghost" size="sm" onClick={() => void toggleEnabled(agent)}>
                     {agent.enabled ? 'Disable' : 'Enable'}
+                    <span className="sr-only"> {agent.name}</span>
                   </Button>
                   <Button variant="secondary" size="sm" onClick={() => openEdit(agent)}>
-                    Edit
+                    Edit<span className="sr-only"> {agent.name}</span>
                   </Button>
                   <Button
                     variant="ghost"
@@ -352,7 +353,7 @@ export default function AgentsPage() {
                       setDeleting(agent);
                     }}
                   >
-                    Delete
+                    Delete<span className="sr-only"> {agent.name}</span>
                   </Button>
                     </>
                   )}
@@ -388,7 +389,7 @@ export default function AgentsPage() {
                 value={form.name}
                 onChange={(event) => setForm({ ...form, name: event.target.value })}
                 placeholder="e.g. Research Assistant"
-                autoFocus
+                data-autofocus
               />
             </Field>
             <Field label="Description" htmlFor="agent-description" error={fieldErrors.description}>
@@ -477,8 +478,8 @@ export default function AgentsPage() {
             </div>
           )}
 
-          <div>
-            <p className="text-sm font-medium text-slate-700">Available tools</p>
+          <fieldset>
+            <legend className="text-sm font-medium text-slate-700">Available tools</legend>
             <p className="mt-0.5 text-xs text-slate-500">
               The agent can use only the tools you select. Fewer tools mean less risk. The Tools page says which ones need approval.
             </p>
@@ -506,7 +507,7 @@ export default function AgentsPage() {
                 </label>
               ))}
             </div>
-          </div>
+          </fieldset>
 
           {/* Built-in agents belong to every workspace, so they cannot have skills. */}
           {(!editing || editing.workspaceId) && (
@@ -605,6 +606,7 @@ export default function AgentsPage() {
         title="Delete agent"
         confirmLabel="Delete agent"
         loading={deleteLoading}
+        error={deleteError}
         onCancel={() => setDeleting(null)}
         onConfirm={() => void onDelete()}
         description={
@@ -613,7 +615,6 @@ export default function AgentsPage() {
               Delete the agent profile <span className="font-semibold text-slate-800">{deleting?.name}</span>? Agents used by
               existing tasks cannot be deleted; disable them instead.
             </p>
-            {deleteError && <p className="text-sm font-medium text-rose-600">{deleteError}</p>}
           </div>
         }
       />

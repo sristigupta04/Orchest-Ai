@@ -31,6 +31,14 @@ export interface EditorData {
 }
 type Choice = { label: string; value: string };
 
+/** For people who cannot drag. */
+const MOVES = [
+  ['left', '←', -40, 0],
+  ['right', '→', 40, 0],
+  ['up', '↑', 0, -40],
+  ['down', '↓', 0, 40],
+] as const;
+
 /** A text field with a menu that puts the value of an earlier step at the cursor. */
 function ValueField({ label, value, onChange, values, hint, rows = 1, mono }: { label: string; value: string; onChange: (value: string) => void; values: Choice[]; hint?: string; rows?: number; mono?: boolean }) {
   const id = useId();
@@ -49,7 +57,7 @@ function ValueField({ label, value, onChange, values, hint, rows = 1, mono }: { 
         <Textarea id={id} ref={ref} rows={rows} value={value} onChange={(event) => onChange(event.target.value)} className={cx('!min-h-0', mono && 'font-mono text-xs')} />
       </Field>
       {values.length > 0 && (
-        <Select aria-label={`Insert a value into ${label}`} value="" onChange={(event) => insert(event.target.value)} className="mt-1 !py-1 text-xs">
+        <Select acts aria-label={`Insert a value into ${label}`} value="" onChange={(event) => insert(event.target.value)} className="mt-1 !py-1 text-xs">
           <option value="">Insert a value…</option>
           {values.map((choice) => (
             <option key={choice.value} value={choice.value}>
@@ -229,7 +237,7 @@ const OPERATOR_LABELS: Record<ConditionOperator, string> = {
 };
 
 /** All settings of one step. Everything the canvas can do is also possible here with the keyboard. */
-export function StepSettings({ definition, node, data, problems, readOnly, onChange, onRemove }: { definition: WorkflowDefinition; node: WorkflowNode; data: EditorData; problems: string[]; readOnly: boolean; onChange: (definition: WorkflowDefinition) => void; onRemove: () => void }) {
+export function StepSettings({ definition, node, data, problems, readOnly, onChange, onRemove }: { definition: WorkflowDefinition; node: WorkflowNode; data: EditorData; problems: string[]; readOnly: boolean; onChange: (definition: WorkflowDefinition, options?: { moving?: boolean }) => void; onRemove: () => void }) {
   const before = stepsBefore(definition, node.id);
   const values = definition.nodes.filter(({ id }) => before.has(id)).flatMap(valuesOf);
   const update = (change: Partial<WorkflowNode>) => onChange(replaceStep(definition, { ...node, ...change } as WorkflowNode));
@@ -412,6 +420,27 @@ export function StepSettings({ definition, node, data, problems, readOnly, onCha
           ))}
         </div>
       )}
+      {!readOnly && (
+        <fieldset className="border-t border-slate-100 pt-4">
+          <legend className="sr-only">Move on the canvas</legend>
+          <div className="flex flex-wrap items-center gap-2">
+            <span className="mr-auto text-sm font-medium text-slate-700" aria-hidden="true">
+              Move on the canvas
+            </span>
+            {MOVES.map(([name, arrow, x, y]) => (
+              <Button
+                key={name}
+                size="sm"
+                variant="secondary"
+                aria-label={`Move ${name}`}
+                onClick={() => onChange({ ...definition, nodes: definition.nodes.map((step) => (step.id === node.id ? { ...step, position: { x: step.position.x + x, y: step.position.y + y } } : step)) }, { moving: true })}
+              >
+                {arrow}
+              </Button>
+            ))}
+          </div>
+        </fieldset>
+      )}
       {node.type !== 'trigger' && !readOnly && (
         <Button variant="danger-outline" size="sm" onClick={onRemove}>
           Delete step
@@ -473,7 +502,7 @@ function NextSteps({ definition, node, branch, onChange }: { definition: Workflo
           })}
         </ul>
       )}
-      <Select id={id} value="" className="mt-1" onChange={(event) => onChange(connect(definition, node.id, branch, event.target.value))} disabled={open.length === 0}>
+      <Select acts id={id} value="" className="mt-1" onChange={(event) => onChange(connect(definition, node.id, branch, event.target.value))} disabled={open.length === 0}>
         <option value="">{open.length === 0 ? 'No other step fits' : 'Connect to…'}</option>
         {open.map((target) => (
           <option key={target.id} value={target.id}>

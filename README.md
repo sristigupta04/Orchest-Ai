@@ -133,6 +133,7 @@ To use another AI provider, open **Settings**, connect it with your API key, the
 | `npm run test:unit` / `test:integration` | Subsets of the test suite |
 | `npm run verify` | typecheck, lint, build, test (`-- --fast` skips tests) |
 | `npm run test:e2e` | Play the journey of a new user in a real browser against the running stack |
+| `npm run test:keyboard` | Check keyboard use and narrow screens in a real browser. Costs nothing |
 | `npm run test:load` | Measure the running stack with 20 people and 60 runs |
 | `npm run admin -- reset-password <email>` | Set a new password for an account. `make-admin <email>` makes it a platform admin |
 | `npm run health` | Check API liveness/readiness, web, RabbitMQ management |
@@ -160,6 +161,7 @@ Integration tests use `TEST_DATABASE_URL` (database `orchestai_test`) and apply 
 | [API_REFERENCE](docs/API_REFERENCE.md) | REST API |
 | [INTEGRATIONS](docs/INTEGRATIONS.md) | MCP servers and plugins |
 | [SECURITY](docs/SECURITY.md) | Access rules, secrets, known gaps |
+| [ACCESSIBILITY](docs/ACCESSIBILITY.md) | Audit, fixes, what is not tested |
 | [IMPLEMENTATION_STATUS](docs/IMPLEMENTATION_STATUS.md) | What is done, tested and missing |
 | [ROADMAP](docs/ROADMAP.md) | What is open |
 | [CHANGELOG](CHANGELOG.md) | Changes |

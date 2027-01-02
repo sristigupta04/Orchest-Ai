@@ -89,6 +89,7 @@ export function ApiKeys() {
         description="Workflows that use it will fail at that step. The key still works at the service until you revoke it there."
         confirmLabel="Delete"
         loading={action.busy}
+        error={action.error}
         onCancel={() => setRemoving(null)}
         onConfirm={() =>
           void action.run(async () => {

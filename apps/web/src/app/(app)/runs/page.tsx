@@ -102,6 +102,9 @@ export default function RunsPage() {
           }
         />
 
+        <p role="status" className="sr-only">
+          {runs && !loading ? `${runs.length} ${runs.length === 1 ? 'run' : 'runs'} shown` : ''}
+        </p>
         {loading && !runs ? (
           <LoadingBlock label="Loading runs…" />
         ) : !runs || runs.length === 0 ? (

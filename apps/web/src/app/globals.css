@@ -20,6 +20,22 @@
   }
 }
 
+/* The canvas library removes the focus outline of its steps. */
+.react-flow__node:focus-visible {
+  outline: 3px solid #0f6096 !important;
+  outline-offset: 3px;
+  border-radius: 12px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .animate-pulse {
+    animation: none;
+  }
+  .animate-spin {
+    animation-duration: 3s;
+  }
+}
+
 /* The link of the canvas library needs a target of at least 24 pixels. */
 .react-flow__attribution a {
   display: inline-block;

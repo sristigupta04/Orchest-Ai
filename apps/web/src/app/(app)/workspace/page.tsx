@@ -236,6 +236,7 @@ function People() {
         title={removing?.userId === me ? 'Leave workspace' : 'Remove member'}
         confirmLabel={removing?.userId === me ? 'Leave workspace' : 'Remove member'}
         loading={change.busy}
+        error={change.error}
         onCancel={() => setRemoving(null)}
         onConfirm={() =>
           void change
@@ -250,7 +251,6 @@ function People() {
             <p>
               {removing?.userId === me ? 'You lose' : `${removing?.name} loses`} access to this workspace immediately. Projects and runs stay.
             </p>
-            {change.error && <p className="mt-2 text-rose-600">{change.error}</p>}
           </>
         }
       />

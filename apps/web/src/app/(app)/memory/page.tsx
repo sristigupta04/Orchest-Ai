@@ -204,6 +204,7 @@ export default function MemoryPage() {
         description={`Agents will no longer get this note: "${deleting?.content ?? ''}"`}
         confirmLabel="Delete"
         loading={action.busy}
+        error={action.error}
         onCancel={() => setDeleting(null)}
         onConfirm={() =>
           void action.run(async () => {

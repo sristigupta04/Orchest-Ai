@@ -121,10 +121,10 @@ export function AiConnections() {
                           loading={testing === connection.id}
                           onClick={() => void runTest(connection.id)}
                         >
-                          Test
+                          Test<span className="sr-only"> {info.label}</span>
                         </Button>
                         <Button size="sm" variant="ghost" onClick={() => setRemoving(connection)}>
-                          Remove
+                          Remove<span className="sr-only"> {info.label}</span>
                         </Button>
                       </>
                     )}
@@ -139,6 +139,7 @@ export function AiConnections() {
                       }}
                     >
                       {connection ? 'Replace key' : 'Connect'}
+                      <span className="sr-only"> {info.label}</span>
                     </Button>
                   </div>
                 </li>
@@ -173,7 +174,7 @@ export function AiConnections() {
               value={apiKey}
               onChange={(event) => setApiKey(event.target.value)}
               required
-              autoFocus
+              data-autofocus
             />
           </Field>
           {editing === 'cloudflare' ? (
@@ -194,6 +195,7 @@ export function AiConnections() {
         title="Remove connection"
         confirmLabel="Remove connection"
         loading={remove.busy}
+        error={remove.error}
         onCancel={() => setRemoving(null)}
         onConfirm={() =>
           void remove
@@ -206,7 +208,6 @@ export function AiConnections() {
         description={
           <>
             <p>The saved key is deleted. Your agents that use this provider will fail until you connect it again.</p>
-            {remove.error && <p className="mt-2 text-rose-600">{remove.error}</p>}
           </>
         }
       />

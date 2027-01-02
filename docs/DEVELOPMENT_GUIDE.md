@@ -124,6 +124,10 @@ npm run verify -- --fast # typecheck, lint, build only
 
 `E2E_SCREENSHOTS=<folder>` saves a picture of each step. `E2E_RESTART_WORKER="<command>"` runs your command, for example one that kills and restarts the worker, while a step is running. The journey then also proves that the run continues.
 
+### Keyboard and narrow screens
+
+`npm run test:keyboard` checks that the focus is never lost, that one key does not do too much, and that every page fits 320 pixels. It uses the mock model and takes about 15 seconds.
+
 ### Load
 
 `npm run test:load` measures a running stack with the mock model. Start the API with `TRUST_PROXY=127.0.0.1`. See [SYSTEM_DESIGN.md](SYSTEM_DESIGN.md#measured-load) for results.

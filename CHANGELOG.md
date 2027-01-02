@@ -48,6 +48,7 @@
 - A new agent starts without tools. Before, every tool was selected.
 - One model answer can have 8,192 tokens instead of 4,096. Long reports were cut off.
 - Creating a task opens its run.
+- Accessibility: 16 findings of an [audit](docs/ACCESSIBILITY.md) are fixed. Most were lost keyboard focus, errors hidden behind dialogs, and changes that screen readers did not hear.
 - `GET /usage` returns `groups` instead of `byModel` and `byAgent`.
 - Answers show headings, lists, tables and links. Images in answers are not loaded.
 - Stopping a run also ends a model call that is in progress. Before, it waited for the answer.

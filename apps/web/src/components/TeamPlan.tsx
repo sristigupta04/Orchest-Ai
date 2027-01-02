@@ -26,7 +26,7 @@ export function TeamPlan({ objective, steps }: { objective: string; steps: PlanS
   const done = steps.filter((step) => step.status === 'completed').length;
   return (
     <Card className="mb-6">
-      <CardHeader title={`Team plan: ${done} of ${steps.length} steps done`} description={objective} />
+      <CardHeader title={<span role="status">{`Team plan: ${done} of ${steps.length} steps done`}</span>} description={objective} />
       <ol className="flex flex-col gap-4 overflow-x-auto p-5 lg:flex-row">
         {stages(steps).map((stage, index) => (
           <li key={index} className="min-w-0 flex-1 space-y-3 lg:min-w-[240px]">

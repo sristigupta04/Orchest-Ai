@@ -43,10 +43,13 @@ const ACTIVE: RunStatus[] = ['queued', 'running', 'awaiting_approval'];
 /** Sends with Enter, like other chats. Shift and Enter make a new line. */
 function Composer({ label, busy, disabled, onSend }: { label: string; busy: boolean; disabled?: boolean; onSend: (text: string) => Promise<boolean> }) {
   const [text, setText] = useState('');
+  const field = useRef<HTMLTextAreaElement>(null);
   const send = async (event?: FormEvent) => {
     event?.preventDefault();
     if (!text.trim() || busy || disabled) return;
-    if (await onSend(text)) setText('');
+    if (!(await onSend(text))) return;
+    setText('');
+    field.current?.focus({ preventScroll: true });
   };
   const onKeyDown = (event: KeyboardEvent) => {
     if (event.key === 'Enter' && !event.shiftKey && !event.nativeEvent.isComposing) void send(event);
@@ -56,7 +59,7 @@ function Composer({ label, busy, disabled, onSend }: { label: string; busy: bool
       <label htmlFor="chat-message" className="mb-1.5 block text-sm font-medium text-slate-700">
         {label}
       </label>
-      <Textarea id="chat-message" value={text} onChange={(event) => setText(event.target.value)} onKeyDown={onKeyDown} maxLength={8000} aria-describedby="chat-keys" />
+      <Textarea ref={field} id="chat-message" value={text} onChange={(event) => setText(event.target.value)} onKeyDown={onKeyDown} maxLength={8000} aria-describedby="chat-keys" />
       <div className="mt-2 flex items-center justify-between gap-3">
         <p id="chat-keys" className="text-xs text-slate-500">
           Enter sends. Shift and Enter start a new line.
@@ -205,6 +208,7 @@ function Thread({ id, onChange }: { id: string; onChange: () => void }) {
         <div className="flex flex-wrap items-center gap-2">
           {can('tasks.create') && (
             <Select
+              acts
               aria-label="Agent that answers"
               className="w-auto max-w-44 py-1.5 text-xs"
               value={conversation.agentId}
@@ -285,8 +289,8 @@ function Thread({ id, onChange }: { id: string; onChange: () => void }) {
           </>
         }
       >
-        <Field label="Name" htmlFor="chat-title">
-          <Input id="chat-title" value={title ?? ''} maxLength={120} onChange={(event) => setTitle(event.target.value)} />
+        <Field label="Name" htmlFor="chat-title" error={action.error}>
+          <Input id="chat-title" data-autofocus value={title ?? ''} maxLength={120} onChange={(event) => setTitle(event.target.value)} />
         </Field>
       </Modal>
       <ConfirmDialog
@@ -295,6 +299,7 @@ function Thread({ id, onChange }: { id: string; onChange: () => void }) {
         description="The messages, answers, files and logs of this chat are deleted. This cannot be undone."
         confirmLabel="Delete chat"
         loading={action.busy}
+        error={action.error}
         onCancel={() => setDeleting(false)}
         onConfirm={() =>
           void action.run(async () => {

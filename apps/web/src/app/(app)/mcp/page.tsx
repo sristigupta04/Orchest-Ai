@@ -262,22 +262,24 @@ export default function McpPage() {
                 <div className="mt-4 flex flex-wrap gap-1.5">
                   <Button size="sm" variant={server.connectedAt ? 'secondary' : 'primary'} loading={action.busy} onClick={() => void connect(server.id)}>
                     {server.connectedAt ? 'Refresh tools' : server.auth === 'oauth' && !server.authenticatedAt ? 'Sign in' : 'Connect'}
+                    <span className="sr-only"> {server.name}</span>
                   </Button>
                   {server.transport === 'http' && (
                     <Button size="sm" variant="secondary" onClick={() => setSigningIn(server)}>
-                      Change sign-in
+                      Change sign-in<span className="sr-only"> {server.name}</span>
                     </Button>
                   )}
                   {server.connectedAt && (
                     <Button size="sm" variant="ghost" disabled={action.busy} onClick={() => void change(`${server.id}/disconnect`, 'POST')}>
-                      Disconnect
+                      Disconnect<span className="sr-only"> {server.name}</span>
                     </Button>
                   )}
                   <Button size="sm" variant="ghost" disabled={action.busy} onClick={() => void change(server.id, 'PATCH', { enabled: !server.enabled })}>
                     {server.enabled ? 'Switch off' : 'Switch on'}
+                    <span className="sr-only"> {server.name}</span>
                   </Button>
                   <Button size="sm" variant="ghost" className="!text-rose-700 hover:!bg-rose-50" onClick={() => setRemoving(server)}>
-                    Remove
+                    Remove<span className="sr-only"> {server.name}</span>
                   </Button>
                 </div>
               )}
@@ -362,8 +364,9 @@ export default function McpPage() {
         description="The saved sign-in is deleted and agents lose its tools."
         confirmLabel="Remove"
         loading={action.busy}
+        error={action.error}
         onCancel={() => setRemoving(null)}
-        onConfirm={() => void change(removing!.id, 'DELETE').then(() => setRemoving(null))}
+        onConfirm={() => void change(removing!.id, 'DELETE').then((done) => done && setRemoving(null))}
       />
     </div>
   );

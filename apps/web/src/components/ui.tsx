@@ -7,9 +7,11 @@ import {
   useEffect,
   useId,
   useRef,
+  useState,
   type ButtonHTMLAttributes,
   type HTMLAttributes,
   type InputHTMLAttributes,
+  type KeyboardEvent,
   type ReactNode,
   type Ref,
   type SelectHTMLAttributes,
@@ -50,7 +52,7 @@ const BUTTON_VARIANTS: Record<ButtonVariant, string> = {
     'bg-ocean-600 text-white shadow-sm hover:bg-ocean-700 focus-visible:ring-ocean-500',
   secondary:
     'border border-slate-300 bg-white text-slate-700 shadow-sm hover:bg-slate-50 focus-visible:ring-ocean-500',
-  ghost: 'text-slate-600 hover:bg-slate-100 hover:text-slate-900 focus-visible:ring-slate-400',
+  ghost: 'text-slate-600 hover:bg-slate-100 hover:text-slate-900 focus-visible:ring-ocean-600',
   danger: 'bg-rose-600 text-white shadow-sm hover:bg-rose-700 focus-visible:ring-rose-500',
   'danger-outline':
     'border border-rose-300 bg-white text-rose-700 shadow-sm hover:bg-rose-50 focus-visible:ring-rose-500',
@@ -64,18 +66,25 @@ export function Button({
   children,
   disabled,
   type = 'button',
+  onClick,
   ...props
 }: ButtonProps) {
   return (
     <button
       type={type}
       className={cx(
-        'inline-flex items-center justify-center gap-2 rounded-lg font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-offset-2 disabled:cursor-not-allowed disabled:opacity-50',
+        'inline-flex items-center justify-center gap-2 rounded-lg font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-offset-2 disabled:cursor-not-allowed disabled:opacity-50 aria-disabled:cursor-not-allowed aria-disabled:opacity-50',
         size === 'sm' ? 'px-2.5 py-1.5 text-xs' : 'px-3.5 py-2 text-sm',
         BUTTON_VARIANTS[variant],
         className,
       )}
-      disabled={disabled || loading}
+      disabled={disabled}
+      // A disabled button loses the focus, so a busy button only ignores clicks.
+      aria-disabled={loading || undefined}
+      onClick={(event) => {
+        if (loading) event.preventDefault();
+        else onClick?.(event);
+      }}
       {...props}
     >
       {loading && <Spinner className="h-3.5 w-3.5" />}
@@ -88,7 +97,7 @@ export function Button({
 // Cards and layout
 // ---------------------------------------------------------------------------
 
-export function Card({ className, ...props }: HTMLAttributes<HTMLDivElement>) {
+export function Card({ className, ...props }: HTMLAttributes<HTMLDivElement> & { ref?: Ref<HTMLDivElement> }) {
   return <div {...props} className={cx('rounded-xl border border-slate-200 bg-white shadow-card', className)} />;
 }
 
@@ -109,7 +118,7 @@ export function CardHeader({
         <h2 className="text-sm font-semibold text-slate-900">{title}</h2>
         {description && <p className="mt-0.5 text-xs text-slate-500">{description}</p>}
       </div>
-      {action && <div className="shrink-0">{action}</div>}
+      {action && <div className="min-w-0 max-w-full">{action}</div>}
     </div>
   );
 }
@@ -159,12 +168,12 @@ export function StatCard({
     slate: 'bg-slate-100 text-slate-700',
   };
   const inner = (
-    <Card className={cx('h-full p-5 transition-shadow', href && 'hover:shadow-md')}>
+    <Card className={cx('h-full p-4 transition-shadow sm:p-5', href && 'hover:shadow-md')}>
       <div className="flex items-center justify-between gap-3">
         <p className="text-xs font-medium uppercase tracking-wide text-slate-500">{label}</p>
         <span className={cx('h-2 w-2 rounded-full', accents[accent].split(' ')[0])} aria-hidden="true" />
       </div>
-      <p className="mt-2 text-3xl font-semibold tracking-tight text-slate-900">{value}</p>
+      <p className="mt-2 break-words text-2xl font-semibold tracking-tight text-slate-900 sm:text-3xl">{value}</p>
       {hint && <p className="mt-1 text-xs text-slate-500">{hint}</p>}
     </Card>
   );
@@ -183,7 +192,7 @@ export function StatCard({
 // ---------------------------------------------------------------------------
 
 const CONTROL_BASE =
-  'block w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 placeholder:text-slate-500 shadow-sm transition-colors focus:border-ocean-500 focus:outline-none focus:ring-2 focus:ring-ocean-500/20 disabled:cursor-not-allowed disabled:bg-slate-50 disabled:text-slate-500';
+  'block w-full rounded-lg border border-slate-500 bg-white px-3 py-2 text-sm text-slate-900 placeholder:text-slate-500 shadow-sm transition-colors focus:border-ocean-600 focus:outline-none focus:ring-2 focus:ring-ocean-600 disabled:cursor-not-allowed disabled:bg-slate-50 disabled:text-slate-500';
 
 export function Input({ className, ...props }: InputHTMLAttributes<HTMLInputElement>) {
   return <input className={cx(CONTROL_BASE, className)} {...props} />;
@@ -193,9 +202,18 @@ export function Textarea({ className, ...props }: TextareaHTMLAttributes<HTMLTex
   return <textarea className={cx(CONTROL_BASE, 'min-h-[96px] leading-relaxed', className)} {...props} />;
 }
 
-export function Select({ className, children, ...props }: SelectHTMLAttributes<HTMLSelectElement>) {
+/** Arrow keys and letters open the list. The choice then counts only after Enter. */
+function openList(event: KeyboardEvent<HTMLSelectElement>) {
+  const chooses = event.key.startsWith('Arrow') || ['Home', 'End', 'PageUp', 'PageDown'].includes(event.key) || (event.key.length === 1 && event.key !== ' ');
+  if (!chooses || event.ctrlKey || event.metaKey || event.altKey || typeof event.currentTarget.showPicker !== 'function') return;
+  event.preventDefault();
+  event.currentTarget.showPicker();
+}
+
+/** `acts`: a choice does something at once, so a single key must not make one. */
+export function Select({ className, children, acts, ...props }: SelectHTMLAttributes<HTMLSelectElement> & { acts?: boolean }) {
   return (
-    <select className={cx(CONTROL_BASE, 'pr-8', className)} {...props}>
+    <select onKeyDown={acts ? openList : undefined} className={cx(CONTROL_BASE, 'pr-8', className)} {...props}>
       {children}
     </select>
   );
@@ -206,6 +224,7 @@ export function Field({
   htmlFor,
   error,
   hint,
+  required,
   children,
   className,
 }: {
@@ -213,6 +232,8 @@ export function Field({
   htmlFor?: string;
   error?: string | null;
   hint?: string;
+  /** Marks the field, for people and for screen readers. */
+  required?: boolean;
   children: ReactNode;
   className?: string;
 }) {
@@ -220,13 +241,14 @@ export function Field({
   const note = error || hint;
   // Screen readers read the hint or the error together with the field.
   const control =
-    note && isValidElement<HTMLAttributes<HTMLElement>>(children)
-      ? cloneElement(children, { 'aria-describedby': noteId, ...(error ? { 'aria-invalid': true } : {}) })
+    (note || required) && isValidElement<HTMLAttributes<HTMLElement> & { required?: boolean }>(children)
+      ? cloneElement(children, { ...(note ? { 'aria-describedby': noteId } : {}), ...(error ? { 'aria-invalid': true } : {}), ...(required ? { required } : {}) })
       : children;
   return (
     <div className={cx('space-y-1.5', className)}>
       <label htmlFor={htmlFor} className="block text-sm font-medium text-slate-700">
         {label}
+        {required && <span className="font-normal text-slate-500"> (required)</span>}
       </label>
       {control}
       {note && (
@@ -314,6 +336,7 @@ export function Modal({
 }) {
   const ref = useRef<HTMLDialogElement>(null);
   const titleId = useId();
+  const descriptionId = useId();
   const closeRef = useRef(onClose);
   closeRef.current = onClose;
 
@@ -323,6 +346,7 @@ export function Modal({
     if (!open || !dialog) return;
     const opener = document.activeElement;
     dialog.showModal();
+    dialog.querySelector<HTMLElement>('[data-autofocus]')?.focus();
     return () => {
       dialog.close();
       if (opener instanceof HTMLElement && opener.isConnected) opener.focus();
@@ -335,6 +359,7 @@ export function Modal({
     <dialog
       ref={ref}
       aria-labelledby={titleId}
+      aria-describedby={description ? descriptionId : undefined}
       onCancel={(event) => {
         event.preventDefault();
         closeRef.current();
@@ -351,7 +376,7 @@ export function Modal({
         <div className="flex items-start justify-between gap-4 border-b border-slate-100 px-6 py-4">
           <div className="min-w-0">
             <h2 id={titleId} className="text-base font-semibold text-slate-900">{title}</h2>
-            {description && <p className="mt-0.5 text-sm text-slate-500">{description}</p>}
+            {description && <p id={descriptionId} className="mt-0.5 text-sm text-slate-500">{description}</p>}
           </div>
           <button
             type="button"
@@ -380,6 +405,7 @@ export function ConfirmDialog({
   onConfirm,
   onCancel,
   loading = false,
+  error,
   destructive = true,
 }: {
   open: boolean;
@@ -390,8 +416,15 @@ export function ConfirmDialog({
   onConfirm: () => void;
   onCancel: () => void;
   loading?: boolean;
+  /** Shown in the dialog after a failed try. The page behind is hidden from everyone while it is open. */
+  error?: string | null;
   destructive?: boolean;
 }) {
+  // An older error of the page must not show up before the person confirms.
+  const [tried, setTried] = useState(false);
+  useEffect(() => {
+    if (!open) setTried(false);
+  }, [open]);
   return (
     <Modal
       open={open}
@@ -402,13 +435,23 @@ export function ConfirmDialog({
           <Button variant="secondary" onClick={onCancel} disabled={loading}>
             {cancelLabel}
           </Button>
-          <Button variant={destructive ? 'danger' : 'primary'} onClick={onConfirm} loading={loading}>
+          <Button variant={destructive ? 'danger' : 'primary'} onClick={() => {
+              setTried(true);
+              onConfirm();
+            }}
+            loading={loading}
+          >
             {confirmLabel}
           </Button>
         </>
       }
     >
       <div className="text-sm leading-relaxed text-slate-600">{description}</div>
+      {tried && !loading && error && (
+        <p role="alert" className="mt-3 text-sm font-medium text-rose-700">
+          {error}
+        </p>
+      )}
     </Modal>
   );
 }
@@ -457,7 +500,7 @@ export function Meter({ label, value, max, text, hint }: { label: string; value:
         className="mt-1.5 h-2 overflow-hidden rounded-full bg-slate-200"
       >
         <div
-          className={cx('h-full rounded-full', share >= 1 ? 'bg-rose-600' : share >= 0.8 ? 'bg-amber-600' : 'bg-ocean-600')}
+          className={cx('h-full rounded-full forced-color-adjust-none', share >= 1 ? 'bg-rose-600' : share >= 0.8 ? 'bg-amber-600' : 'bg-ocean-600')}
           style={{ width: value > 0 ? `max(4px, ${Math.min(100, share * 100)}%)` : 0 }}
         />
       </div>

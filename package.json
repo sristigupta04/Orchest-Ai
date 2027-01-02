@@ -19,6 +19,7 @@
     "test": "npm run build -w @orchestai/shared && npm run test -w @orchestai/shared && npm run test -w @orchestai/api && npm run test -w @orchestai/worker",
     "test:unit": "npm run build -w @orchestai/shared && npm run test:unit -w @orchestai/shared && npm run test:unit -w @orchestai/worker",
     "test:e2e": "node scripts/e2e.mjs",
+    "test:keyboard": "node scripts/keyboard.mjs",
     "test:load": "node scripts/load.mjs",
     "test:integration": "npm run test:integration -w @orchestai/api && npm run test:integration -w @orchestai/worker",
     "infra:up": "docker compose -f infra/docker/docker-compose.yml --env-file .env up -d",

@@ -98,7 +98,7 @@ export default function WorkflowCanvas({
     () =>
       definition.edges.map(({ id, source, target, branch }) => {
         const used = statuses?.[source] === 'completed' && statuses[target] !== 'skipped' && statuses[target] !== 'pending';
-        const color = used ? '#1279b8' : '#94a3b8';
+        const color = used ? '#1279b8' : '#64748b';
         return { id, source, target, sourceHandle: branch ?? 'next', markerEnd: { type: MarkerType.ArrowClosed, color }, style: { stroke: color, strokeWidth: 2 }, focusable: false };
       }),
     [definition.edges, statuses],
@@ -123,9 +123,18 @@ export default function WorkflowCanvas({
           const moved = new Map([...changes].flatMap((change) => (change.type === 'position' && change.position ? [[change.id, change.position] as const] : [])));
           if (moved.size > 0) onChange?.({ ...definition, nodes: definition.nodes.map((node) => ({ ...node, position: moved.get(node.id) ?? node.position })) }, { moving: true });
         }}
+        onKeyDown={(event) => {
+          // The library drops the focus after Escape. People would start again at the top of the page.
+          const step = (event.target as HTMLElement).closest<HTMLElement>('.react-flow__node');
+          if (event.key !== 'Escape' || !step) return;
+          onSelect(null);
+          setTimeout(() => step.focus({ preventScroll: true }), 50);
+        }}
         onNodeClick={(_event, node) => onSelect(node.id)}
         onPaneClick={() => onSelect(null)}
         onBeforeDelete={async ({ nodes: gone, edges: lost }) => {
+          // The library listens on the whole page. Only a key pressed on the canvas may delete.
+          if (!document.activeElement?.closest('.react-flow')) return false;
           // The page decides, so that one deletion is one step back.
           if (gone[0]) onRemove?.(gone[0].id);
           else if (lost[0]) onChange?.({ ...definition, edges: definition.edges.filter(({ id }) => id !== lost[0]!.id) });

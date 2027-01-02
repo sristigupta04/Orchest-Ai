@@ -310,6 +310,7 @@ export default function ProjectDetailPage() {
         title="Delete project"
         confirmLabel="Delete project"
         loading={deleting}
+        error={deleteError}
         onCancel={() => setDeleteOpen(false)}
         onConfirm={() => void onDelete()}
         description={
@@ -318,7 +319,6 @@ export default function ProjectDetailPage() {
               Delete <span className="font-semibold text-slate-800">{project.name}</span> together with all its
               tasks, runs, logs and approval records? This cannot be undone.
             </p>
-            {deleteError && <p className="text-sm font-medium text-rose-600">{deleteError}</p>}
           </div>
         }
       />

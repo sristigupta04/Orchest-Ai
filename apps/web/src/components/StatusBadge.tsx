@@ -39,7 +39,7 @@ const DOT_STYLES: Record<string, string> = {
   ready: 'bg-emerald-500',
   indexing: 'bg-amber-500',
   queued: 'bg-slate-400',
-  running: 'bg-ocean-500 animate-pulse',
+  running: 'bg-ocean-500 motion-safe:animate-pulse',
   awaiting_approval: 'bg-amber-500',
   completed: 'bg-emerald-500',
   failed: 'bg-rose-500',
@@ -73,7 +73,7 @@ export function StatusBadge({
         className,
       )}
     >
-      {withDot && <span className={cx('h-1.5 w-1.5 rounded-full', dot)} aria-hidden="true" />}
+      {withDot && <span className={cx('h-1.5 w-1.5 rounded-full forced-color-adjust-none', dot)} aria-hidden="true" />}
       <span className="capitalize">{statusLabel(status)}</span>
     </span>
   );

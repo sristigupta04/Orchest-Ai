@@ -240,7 +240,7 @@ export default function NewTaskPage() {
                 </fieldset>
               )}
 
-              <Field label="Title" htmlFor="task-title" error={fieldErrors.title}>
+              <Field label="Title" htmlFor="task-title" required error={fieldErrors.title}>
                 <Input
                   id="task-title"
                   value={title}
@@ -253,6 +253,7 @@ export default function NewTaskPage() {
               <Field
                 label="Instructions"
                 htmlFor="task-description"
+                required
                 error={fieldErrors.description}
                 hint="Say what the result should look like, and who it is for."
               >

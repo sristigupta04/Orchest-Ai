@@ -127,7 +127,7 @@ export default function LoginPage() {
               }}
               className={cx(
                 'rounded-md py-1.5 font-medium transition-colors',
-                mode === 'login' ? 'bg-white text-slate-900 shadow-sm' : 'text-slate-600 hover:text-slate-800',
+                mode === 'login' ? 'bg-ocean-700 text-white' : 'text-slate-600 hover:text-slate-800',
               )}
             >
               Sign in
@@ -143,7 +143,7 @@ export default function LoginPage() {
               }}
               className={cx(
                 'rounded-md py-1.5 font-medium transition-colors',
-                mode === 'register' ? 'bg-white text-slate-900 shadow-sm' : 'text-slate-600 hover:text-slate-800',
+                mode === 'register' ? 'bg-ocean-700 text-white' : 'text-slate-600 hover:text-slate-800',
               )}
             >
               Create account
@@ -174,13 +174,12 @@ export default function LoginPage() {
                 required
               />
             </Field>
-            <Field label="Password" htmlFor="password" error={fieldErrors.password}>
+            <Field label="Password" htmlFor="password" error={fieldErrors.password} hint={mode === 'register' ? 'At least 8 characters.' : undefined}>
               <Input
                 id="password"
                 type="password"
                 value={password}
                 onChange={(event) => setPassword(event.target.value)}
-                placeholder="At least 8 characters"
                 autoComplete={mode === 'login' ? 'current-password' : 'new-password'}
                 required
               />

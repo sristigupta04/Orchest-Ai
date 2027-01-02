@@ -122,6 +122,7 @@ team run:  plan ──► approval ──► start ready steps ──► all don
 - A step receives its own instructions and the results of the steps it depends on, marked as data.
 - `advanceTeamRun` decides everything from the database, so duplicate jobs and restarts are safe. Every minute the worker wakes team runs that have been quiet for two minutes, in case a job was lost.
 - If a step fails, the steps that need it are skipped, the others finish, and the run ends as failed.
+- At the end, the lead agent checks the results. If one of them already is the full answer, it says so, and that result is returned word for word with its sources. Otherwise it writes the answer itself and must keep the links.
 - Steps never change the task's status. Only the team run does.
 
 ## Providers
@@ -207,7 +208,9 @@ Each tool declares `access`. A `write` tool changes something outside OrchestAI.
 ## Security
 
 - Passwords: bcrypt (10 rounds). Tokens: HS256 JWT via `jose`, subject = user id, TTL `AUTH_TOKEN_TTL_SECONDS`. Secrets are read from env; API responses never include hashes or keys.
-- Rate limiting: `@fastify/rate-limit` (1000/min global, 20/min on `/auth/login` and `/auth/register`).
+- Accounts carry a `sessionVersion`, which is also in each token. A new password raises it, and that ends all older sessions. The first account becomes the admin. `ALLOW_SIGN_UP=false` closes sign-up to people without an invitation.
+- The web app sends a content security policy (`next.config.ts`).
+- Rate limiting: `@fastify/rate-limit` (1000/min global, 20/min for signing in, making an account and changing a password).
 - Validation: every body, param and query passes a Zod schema; failures return `400 VALIDATION_ERROR` with issue details.
 - Authorization: by workspace membership and role. See [SECURITY.md](SECURITY.md).
 - Redaction: `redactSecrets` / `redactValue` mask env values, credential URLs, bearer tokens, `tvly-` keys and secret-named fields in logs, stored errors and tool output.
@@ -217,8 +220,13 @@ Each tool declares `access`. A `write` tool changes something outside OrchestAI.
 
 Next.js App Router. The `(app)` route group renders `AppShell` (sidebar navigation, user menu, logout) and redirects to `/login` when no token exists. All data pages use the real API, show loading, empty and error states, validate forms with shared Zod schemas, and use confirm dialogs for destructive or irreversible actions (delete, cancel run, approve/reject tool actions). Run details, runs list, approvals and system status poll while active.
 
+The shell also looks after the keyboard focus for all pages (`useKeepFocus`): when the button in use disappears, the focus moves to the closest part of the page instead of back to the top.
+
 ## Testing strategy
 
 - Unit tests without infrastructure: shared package (states, schemas, redaction, providers, tool adapter, topology, registry), API auth helpers, worker topology.
 - Integration tests with real PostgreSQL (`TEST_DATABASE_URL`): API endpoints through Fastify `inject` with a fake publisher; engine lifecycle Test A (approve) and Test B (reject).
 - Integration tests with real RabbitMQ under isolated test topology names: ack, retry, dead-letter, malformed payloads.
+- In a real browser against a running stack: the journey of a new user (`test:e2e`, real models) and the keyboard check (`test:keyboard`, mock model).
+- `test:load` measures a running stack.
+- CI runs lint, build, typecheck and the first three groups.

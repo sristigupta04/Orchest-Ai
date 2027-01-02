@@ -32,7 +32,7 @@ function RunFile({ path, file }: { path: string; file: RunFileDto }) {
   }, [path]);
   return (
     <li className="p-5">
-      {error && <p className="text-sm text-rose-700">{error}</p>}
+      {error && <p role="alert" className="text-sm text-rose-700">{error}</p>}
       {url && (
         <a href={url} download={file.name} className="text-sm font-medium text-ocean-700 underline">
           {file.mimeType.startsWith('image/') && (

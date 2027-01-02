@@ -18,7 +18,7 @@ Last checked: 2027-01-02. States: **Done** (built and tested), **Partial**, **Mi
 | 10 | Plugins | Needs live check | Slack, Discord, Notion and Google Workspace are built. No accounts were available. See [INTEGRATIONS.md](INTEGRATIONS.md) |
 | 11 | Browser and search | Done | Live: page reader, browser and screenshot on developers.cloudflare.com. Forms are tested on a local site only |
 | 12 | Memory and knowledge | Done | Live: four real documents, search by words and meaning with Cloudflare, and an agent run that cited them |
-| 13 | Visual workflow engine | Done | Live: four templates, a schedule and a signed webhook. See below |
+| 13 | Visual workflow engine | Done | Live: 11 of 12 templates, a schedule and a signed webhook. See below |
 | 14 | Product screens | Done | Chat, tasks, logs, notifications and the overview were added. Every built feature has a screen |
 | 15 | Usage, limits and governance | Done | Limits and warnings were checked with the real model. No traces for outside tools such as OpenTelemetry |
 | 16 | Production readiness | Done | Containers, backup and restore, CI, browser journey and load check were run. Not tried on a public server. No outside security test |
@@ -100,6 +100,12 @@ An earlier browser run with a stand-in AI server covered what the journey below 
 
 The first tries found problems that the other tests had not: the lead dropped all sources, answers were cut at 4,096 tokens, new agents got every tool, and the new-task page did not open the run. All four are fixed.
 
+### Workflow templates, 2027-01-02
+
+11 of 12 templates ran with a real Cloudflare model, and searches by Tavily where needed. The results fit the input. The sums of the table analysis are right, and the proposal marks missing prices as "to be filled in". "Repository review" needs GitHub and was not run.
+
+The news templates are only as good as the search. For "wheat prices, bakery regulation in the EU" the search found mostly news from South Asia, and the answer said that it had nothing about the EU rules.
+
 ### Load, 2027-01-02
 
 20 people reading and 60 runs at the same time: 95% of 3,590 answers under 25 ms, no errors. See [SYSTEM_DESIGN.md](SYSTEM_DESIGN.md#measured-load).
@@ -144,7 +150,7 @@ The three runs that loaded the skill are the three that named them. An unrelated
 | Support reply | 21 s | Had no stored facts, said so, and asked a person |
 | Meeting notes | 14 s | Two steps ran next to each other. It suggested one note |
 
-A schedule started by itself. A signed webhook got 202, the same one again 200 with the same run, and a wrong signature 401. The other eight templates are only checked for completeness, not run with a real model.
+A schedule started by itself. A signed webhook got 202, the same one again 200 with the same run, and a wrong signature 401.
 
 **Chat: verified on 2027-01-01** in the browser with Cloudflare and Tavily. Three answers took 2 to 17 seconds. The agent remembered a name from the first message, and it asked for approval before it searched. Stopping ended a long answer.
 
@@ -172,4 +178,4 @@ Not verified, because each needs a credential that is not available:
 - A cost limit ignores calls with no reported cost and no entered price. Use a token limit as well.
 - If one step of a team run fails, the run fails. Finished step results stay readable, but there is no "retry this step" button.
 - The sign-in token is in browser storage, and OrchestAI sends no email. [SECURITY.md](SECURITY.md#known-gaps) lists this and other gaps.
-- The workflow editor and the chat were checked with a program for accessibility, not by a person with a screen reader.
+- No person has tested the app with a screen reader. See [ACCESSIBILITY.md](ACCESSIBILITY.md).

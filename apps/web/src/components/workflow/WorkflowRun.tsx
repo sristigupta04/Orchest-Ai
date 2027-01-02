@@ -33,7 +33,7 @@ export function WorkflowRun({ run, workflowRun, onChanged }: { run: RunDetail; w
   return (
     <Card className="mb-6">
       <CardHeader
-        title={`${done} of ${steps.length} steps done`}
+        title={<span role="status">{`${done} of ${steps.length} steps done`}</span>}
         description={
           <>
             {run.workflow ? (

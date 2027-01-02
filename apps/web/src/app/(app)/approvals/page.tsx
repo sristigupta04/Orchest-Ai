@@ -110,7 +110,7 @@ export default function ApprovalsPage() {
             onClick={() => setFilter(item.value)}
             className={cx(
               'rounded-md px-3 py-1.5 font-medium transition-colors',
-              filter === item.value ? 'bg-ocean-50 text-ocean-800' : 'text-slate-600 hover:text-slate-900',
+              filter === item.value ? 'bg-ocean-700 text-white' : 'text-slate-600 hover:text-slate-900',
             )}
           >
             {item.label}
@@ -118,6 +118,9 @@ export default function ApprovalsPage() {
         ))}
       </div>
 
+      <p role="status" className="sr-only">
+        {approvals && !loading ? `${approvals.length} ${approvals.length === 1 ? 'request' : 'requests'} shown` : ''}
+      </p>
       {loading && !approvals ? (
         <LoadingBlock label="Loading approval requests…" />
       ) : !approvals || approvals.length === 0 ? (
@@ -150,7 +153,7 @@ export default function ApprovalsPage() {
                       Run:{' '}
                       <Link
                         href={`/runs/${approval.run.id}`}
-                        className="font-medium text-ocean-700 hover:text-ocean-800"
+                        className="font-medium text-ocean-700 underline hover:text-ocean-800"
                       >
                         {approval.run.taskTitle ?? approval.run.id}
                       </Link>{' '}
@@ -171,9 +174,11 @@ export default function ApprovalsPage() {
 
                 {approval.status === 'pending' && can('approvals.decide') && (
                   <div className="flex shrink-0 flex-col gap-2">
-                    <Button onClick={() => openDecision('approve', approval)}>Approve</Button>
+                    <Button onClick={() => openDecision('approve', approval)}>
+                      Approve<span className="sr-only"> {approvalName(approval.toolName)}, {approval.run?.taskTitle}</span>
+                    </Button>
                     <Button variant="danger-outline" onClick={() => openDecision('reject', approval)}>
-                      Reject
+                      Reject<span className="sr-only"> {approvalName(approval.toolName)}, {approval.run?.taskTitle}</span>
                     </Button>
                   </div>
                 )}

@@ -56,7 +56,7 @@ async function decideUntilDone(limitMs, onTick) {
     if ([status, ...(await label(page.getByTestId('plan-step-status')))].includes('awaiting approval')) {
       await open('/approvals', 'Approvals');
       // The list can be empty for a moment when someone else, or an earlier click, decided.
-      const approve = button('Approve').first();
+      const approve = button(/^Approve /).first();
       if (await approve.waitFor({ timeout: 3000 }).then(() => true, () => false)) {
         await approve.click();
         await dialog().getByRole('button', { name: /Approve/ }).click();
@@ -174,8 +174,8 @@ try {
     await page.getByRole('radio', { name: /A team of agents/ }).check();
     await page.getByLabel('Lead agent', { exact: true }).selectOption({ label: 'Writer (automatic model)' });
     for (const name of ['Researcher', 'Writer']) await page.getByRole('checkbox', { name, exact: true }).check();
-    await page.getByLabel('Title', { exact: true }).fill('VAT for a bakery');
-    await page.getByLabel('Instructions', { exact: true }).fill('We open a bakery in Lisbon. Find the VAT rate for bread in Portugal and the VAT rate for bread in Spain. Look up the two countries separately. Then write a short report that compares them and names the sources.');
+    await page.getByLabel('Title (required)', { exact: true }).fill('VAT for a bakery');
+    await page.getByLabel('Instructions (required)', { exact: true }).fill('We open a bakery in Lisbon. Find the VAT rate for bread in Portugal and the VAT rate for bread in Spain. Look up the two countries separately. Then write a short report that compares them and names the sources.');
     await button('Create task and run').click();
     await page.waitForURL(/runs\//);
     taskUrl = page.url();

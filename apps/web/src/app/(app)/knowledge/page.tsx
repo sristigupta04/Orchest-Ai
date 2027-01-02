@@ -327,6 +327,7 @@ export default function KnowledgePage() {
         description={`"${dialog?.document.name ?? ''}" and its search data will be deleted. Results of earlier runs keep their quotes.`}
         confirmLabel="Delete"
         loading={action.busy}
+        error={action.error}
         onCancel={close}
         onConfirm={() =>
           void action.run(async () => {

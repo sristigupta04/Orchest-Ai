@@ -19,7 +19,7 @@ The **platform admin** (the first account) also controls built-in agents and the
 
 ## Accounts
 
-- The first account becomes the platform admin. With `ALLOW_SIGN_UP=false`, everyone after that needs an invitation for exactly their email address.
+- The first account becomes the platform admin. With `ALLOW_SIGN_UP=false`, everyone after that needs an invitation for exactly their email address. Everybody with an account can create a team and invite people to it, so an invited person can invite others.
 - Changing the password needs the current one and ends all other sessions. **Settings** can also end them without a new password.
 - Every request checks the account in the database, so an ended session stops at once.
 - There are at most 20 tries per minute and address for signing in, making an account and changing a password.

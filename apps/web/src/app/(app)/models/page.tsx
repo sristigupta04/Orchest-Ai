@@ -67,7 +67,7 @@ function SaveRow({ action, saved, onSave }: { action: ReturnType<typeof useActio
       <span role="status" className="text-sm text-emerald-700">
         {saved && !action.error ? 'Saved' : ''}
       </span>
-      {action.error && <p className="text-sm text-rose-600">{action.error}</p>}
+      {action.error && <p role="alert" className="text-sm text-rose-700">{action.error}</p>}
     </div>
   );
 }

@@ -88,6 +88,7 @@ export function Retention({ workspaceId }: { workspaceId: string }) {
         title="Change data retention"
         confirmLabel="Save retention"
         loading={save.busy}
+        error={save.error}
         onCancel={() => setExpired(null)}
         onConfirm={() =>
           void save
@@ -110,7 +111,6 @@ export function Retention({ workspaceId }: { workspaceId: string }) {
                   ? 'Nothing is old enough to be deleted now.'
                   : `This deletes ${expired.tasks} tasks with their runs, ${expired.chats} chats and ${expired.auditEvents} audit entries within a few minutes.`}
               </p>
-              {save.error && <p className="mt-2 text-rose-700">{save.error}</p>}
             </>
           )
         }

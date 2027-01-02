@@ -92,7 +92,7 @@ export function WorkspaceSwitcher() {
       <label htmlFor="workspace-switcher" className="sr-only">
         Workspace
       </label>
-      <Select id="workspace-switcher" value={workspace?.id ?? ''} onChange={(event) => select(event.target.value)}>
+      <Select acts id="workspace-switcher" value={workspace?.id ?? ''} onChange={(event) => select(event.target.value)}>
         {workspaces.map((item) => (
           <option key={item.id} value={item.id}>
             {item.name}
@@ -123,7 +123,7 @@ export function WorkspaceSwitcher() {
       >
         <form id="workspace-form" onSubmit={(event) => void create(event)} className="space-y-4">
           <Field label="Name" htmlFor="workspace-name">
-            <Input id="workspace-name" value={name} onChange={(event) => setName(event.target.value)} maxLength={80} autoFocus />
+            <Input id="workspace-name" value={name} onChange={(event) => setName(event.target.value)} maxLength={80} data-autofocus />
           </Field>
           {action.error && <ErrorBanner message={action.error} />}
         </form>

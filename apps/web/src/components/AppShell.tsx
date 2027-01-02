@@ -2,9 +2,10 @@
 
 import Link from 'next/link';
 import { usePathname, useRouter } from 'next/navigation';
-import { useEffect, useState, type ReactNode } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { api, clearSession, getStoredUser, getToken } from '@/lib/api';
 import type { UserDto } from '@/lib/types';
+import { useKeepFocus } from '@/lib/useKeepFocus';
 import { cx, ErrorBanner, Spinner } from './ui';
 import { useWorkspace, WorkspaceProvider, WorkspaceSwitcher } from './workspace';
 
@@ -96,6 +97,29 @@ function Shell({ children }: { children: ReactNode }) {
   const [sidebarOpen, setSidebarOpen] = useState(false);
   const [pendingApprovals, setPendingApprovals] = useState(0);
   const [unread, setUnread] = useState(0);
+  const menu = useRef<HTMLElement>(null);
+  const menuButton = useRef<HTMLButtonElement>(null);
+  const main = useRef<HTMLElement>(null);
+  /** Where the focus goes when the menu of small screens closes. Empty while it was never open. */
+  const afterMenu = useRef<'button' | 'page' | null>(null);
+  useKeepFocus('main');
+
+  const closeMenu = (next: 'button' | 'page') => {
+    if (sidebarOpen) afterMenu.current = next;
+    setSidebarOpen(false);
+  };
+  useEffect(() => {
+    if (sidebarOpen) {
+      menu.current?.querySelector<HTMLElement>('button, a')?.focus();
+      // On a wide screen the menu is always there, and nothing may stay blocked behind it.
+      const wide = window.matchMedia('(min-width: 1024px)');
+      const close = () => wide.matches && setSidebarOpen(false);
+      wide.addEventListener('change', close);
+      return () => wide.removeEventListener('change', close);
+    }
+    (afterMenu.current === 'button' ? menuButton : afterMenu.current === 'page' ? main : null)?.current?.focus({ preventScroll: true });
+    afterMenu.current = null;
+  }, [sidebarOpen]);
 
   useEffect(() => {
     if (!getToken()) {
@@ -164,20 +188,39 @@ function Shell({ children }: { children: ReactNode }) {
 
   return (
     <div className="min-h-screen lg:flex">
+      <a href="#main" className="sr-only focus:not-sr-only focus:fixed focus:left-3 focus:top-3 focus:z-50 focus:rounded-lg focus:bg-white focus:px-4 focus:py-2 focus:text-sm focus:font-medium focus:text-ocean-800 focus:outline-none focus:ring-2 focus:ring-ocean-700">
+        Skip to content
+      </a>
+      <p role="status" className="sr-only">
+        {[pendingApprovals > 0 && `${pendingApprovals} ${pendingApprovals === 1 ? 'approval' : 'approvals'} waiting`, unread > 0 && `${unread} unread ${unread === 1 ? 'notification' : 'notifications'}`].filter(Boolean).join(', ')}
+      </p>
       {sidebarOpen && (
         <div
           className="fixed inset-0 z-30 bg-slate-900/40 lg:hidden"
-          onClick={() => setSidebarOpen(false)}
+          onClick={() => closeMenu('button')}
           aria-hidden="true"
         />
       )}
 
       <aside
+        id="main-menu"
+        ref={menu}
+        onKeyDown={(event) => event.key === 'Escape' && !(event.target as HTMLElement).closest('dialog') && closeMenu('button')}
+        onClick={(event) => (event.target as HTMLElement).closest('a') && closeMenu('page')}
         className={cx(
-          'fixed inset-y-0 left-0 z-40 flex w-64 transform flex-col border-r border-slate-200 bg-white transition-transform lg:sticky lg:top-0 lg:h-screen lg:translate-x-0',
-          sidebarOpen ? 'translate-x-0' : '-translate-x-full',
+          'fixed inset-y-0 left-0 z-40 flex w-64 transform flex-col border-r border-slate-200 bg-white lg:visible lg:sticky lg:top-0 lg:h-screen lg:translate-x-0',
+          // A closed menu must not take the focus. It hides after it has moved out.
+          sidebarOpen ? 'visible translate-x-0 transition-transform' : 'invisible -translate-x-full transition-[transform,visibility]',
         )}
       >
+        <button
+          type="button"
+          onClick={() => closeMenu('button')}
+          aria-label="Close navigation menu"
+          className="absolute right-3 top-5 rounded-lg p-2 text-slate-600 hover:bg-slate-100 lg:hidden"
+        >
+          <Icon path="M6 6l12 12M18 6L6 18" />
+        </button>
         <Link href="/dashboard" className="flex items-center gap-2.5 px-5 py-5">
           <span className="flex h-9 w-9 items-center justify-center rounded-xl bg-gradient-to-br from-ocean-500 to-ocean-700 text-sm font-bold text-white shadow-sm">
             O
@@ -253,10 +296,13 @@ function Shell({ children }: { children: ReactNode }) {
         </div>
       </aside>
 
-      <div className="flex min-w-0 flex-1 flex-col">
+      <div inert={sidebarOpen} className="flex min-w-0 flex-1 flex-col">
         <header className="sticky top-0 z-20 flex items-center justify-between gap-3 border-b border-slate-200 bg-white/90 px-4 py-3 backdrop-blur lg:hidden">
           <button
+            ref={menuButton}
             type="button"
+            aria-expanded={sidebarOpen}
+            aria-controls="main-menu"
             onClick={() => setSidebarOpen(true)}
             className="rounded-lg p-2 text-slate-600 hover:bg-slate-100"
             aria-label="Open navigation menu"
@@ -286,7 +332,7 @@ function Shell({ children }: { children: ReactNode }) {
           </div>
         </header>
 
-        <main key={workspace.id} className="mx-auto w-full max-w-7xl flex-1 px-4 py-6 sm:px-6 lg:px-8 lg:py-8">{children}</main>
+        <main key={workspace.id} id="main" ref={main} tabIndex={-1} className="mx-auto w-full max-w-7xl flex-1 px-4 py-6 focus:outline-none sm:px-6 lg:px-8 lg:py-8">{children}</main>
       </div>
     </div>
   );
