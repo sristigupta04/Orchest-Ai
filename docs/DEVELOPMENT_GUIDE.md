@@ -1,8 +1,8 @@
-# Local Development
+# Development guide
 
 ## Prerequisites
 
-- Node.js 20 or newer and npm 10+ (tested with Node v26, npm 11).
+- Node.js 22.12 or newer and npm 10+ (tested with Node v22 and v26).
 - Docker Desktop (Windows/macOS) or Docker Engine with Compose v2/v5.
 - Free host ports: 3000, 4000, 5672, 15672, 55432.
 
@@ -38,6 +38,8 @@ Use `npm run setup -- --skip-infra` when PostgreSQL and RabbitMQ are already run
 | `RABBITMQ_MANAGEMENT_URL` | `http://127.0.0.1:15672` | Used by `npm run health` |
 | `AUTH_SECRET` | random local value | Must be 32+ random characters in any shared environment |
 | `AUTH_TOKEN_TTL_SECONDS` | `86400` | JWT lifetime |
+| `ALLOW_SIGN_UP` | `true` | `false`: only people with an invitation can make an account |
+| `TRUST_PROXY` | empty | Address or network of your reverse proxy |
 | `LLM_PROVIDER` | `cloudflare` | Default provider for the sample agent and for automatic agents without routes. Use `mock` to work offline |
 | `CLOUDFLARE_ACCOUNT_ID` | empty | Cloudflare account shared by everyone on this installation |
 | `CLOUDFLARE_API_TOKEN` | empty | Workers AI API token. Never returned by the API |
@@ -101,7 +103,7 @@ docker exec orchestai-postgres psql -U orchestai -d postgres -c 'CREATE DATABASE
 3. Select **General Assistant** (tools: `web_search`).
 4. Instructions: `Search: latest AI orchestration trends`.
 5. Submit. The run appears in **Runs**; within a second or two it is `awaiting_approval`.
-6. Open **Approval inbox** or the run details.
+6. Open **Approvals** or the run details.
    - **Approve** with `TAVILY_API_KEY` unset: the worker resumes, the real tool step runs once and fails with `TOOL_NOT_CONFIGURED`; the run is `failed` with a clear error. With a valid key the tool returns results and the run completes.
    - **Reject**: the run becomes `rejected`; the tool is never executed; the tool execution record stays without `startedAt` and without output.
 7. **System status** shows PostgreSQL, RabbitMQ (message/consumer counts), worker heartbeat and LLM provider state; it refreshes every 5 seconds.
@@ -115,6 +117,22 @@ npm run test:integration # API and worker integration tests
 npm run verify           # typecheck, lint, build, test
 npm run verify -- --fast # typecheck, lint, build only
 ```
+
+### Browser journey
+
+`npm run test:e2e` plays a new user in a real browser against the stack that is running: account, team, skill, two agents, tool rules, a published workflow, a team task with approvals, result, logs, usage, signing out and in again. It calls real models and searches, takes about two minutes, and leaves its data behind. Set `BROWSER_EXECUTABLE_PATH`, or install Google Chrome.
+
+`E2E_SCREENSHOTS=<folder>` saves a picture of each step. `E2E_RESTART_WORKER="<command>"` runs your command, for example one that kills and restarts the worker, while a step is running. The journey then also proves that the run continues.
+
+### Load
+
+`npm run test:load` measures a running stack with the mock model. Start the API with `TRUST_PROXY=127.0.0.1`. See [SYSTEM_DESIGN.md](SYSTEM_DESIGN.md#measured-load) for results.
+
+### CI
+
+`.github/workflows/ci.yml` runs lint, build, typecheck and all tests on GitHub for each push.
+
+### Good to know
 
 Integration tests truncate tables in `orchestai_test` and run RabbitMQ tests on temporary queues/exchanges named `orchestai.test.<pid>.<time>.*`, which they delete afterwards. The tests refuse to run if `TEST_DATABASE_URL` does not point to a database whose name contains `test`.
 

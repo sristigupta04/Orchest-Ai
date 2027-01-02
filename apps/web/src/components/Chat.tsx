@@ -227,7 +227,8 @@ function Thread({ id, onChange }: { id: string; onChange: () => void }) {
         </div>
       </div>
 
-      <ol className="space-y-6 px-5 py-5" role="log" aria-label="Messages">
+      <div role="log" aria-label="Messages">
+        <ol className="space-y-6 px-5 py-5">
         {messages.map((message) => (
           <li key={message.id} className="space-y-4">
             <div className="ml-auto w-fit max-w-[85%] whitespace-pre-wrap break-words rounded-2xl rounded-br-sm bg-ocean-50 px-4 py-2.5 text-sm text-slate-900">
@@ -240,7 +241,8 @@ function Thread({ id, onChange }: { id: string; onChange: () => void }) {
             </div>
           </li>
         ))}
-      </ol>
+        </ol>
+      </div>
       <div ref={end} />
 
       <div className="border-t border-slate-100 p-5">

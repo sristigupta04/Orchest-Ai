@@ -80,11 +80,21 @@ Checks PostgreSQL and RabbitMQ. Returns `200` when both are OK, otherwise `503`.
 
 ### `POST /auth/register`
 Body: `{ "name": "Ada Lovelace", "email": "ada@example.com", "password": "at-least-8-chars" }`
-Returns `201 { token, user }`. The first registered user is `admin`; later users are `member`. Email is trimmed and lower-cased. Duplicate email → `409 EMAIL_IN_USE`.
+Optional: `inviteToken` from an invitation link.
+Returns `201 { token, user }`. The first registered user is `admin`; later users are `member`. With `ALLOW_SIGN_UP=false`, everyone after the first needs a valid invitation for that email, otherwise `403`. Email is trimmed and lower-cased. Duplicate email → `409 EMAIL_IN_USE`.
 
 ### `POST /auth/login`
 Body: `{ "email": "...", "password": "..." }`
 Returns `200 { token, user }`; wrong credentials → `401`.
+
+### `GET /auth/options`
+Public. Returns `{ firstAccount, openSignUp, demoAccount }` for the sign-in page.
+
+### `POST /auth/password`
+Body: `{ "currentPassword": "...", "newPassword": "..." }`. Ends all other sessions and returns a new `{ token, user }`.
+
+### `POST /auth/end-other-sessions`
+Ends all other sessions and returns a new `{ token, user }`.
 
 ### `GET /auth/me`
 Returns `{ user: { id, email, name, role, createdAt } }`.
@@ -105,7 +115,8 @@ Returns `{ user: { id, email, name, role, createdAt } }`.
 | `POST` | `/invitations/accept` | - | `{ token }`. Your account email must match |
 | `GET` | `/workspaces/:id/web-access` | viewer | Sites that agents may open |
 | `PUT` | `/workspaces/:id/web-access` | admin | `{ allowedDomains, blockedDomains }`. Empty lists mean every public site |
-| `GET` | `/workspaces/:id/audit?limit=&kind=` | admin | Newest first, up to 200. `kind` is `changes` (default) or `tool_calls` |
+| `GET` | `/workspaces/:id/audit?limit=&kind=&before=` | admin | `{ events, more }`, newest first, up to 200. `kind` is `changes` (default), `permissions` or `tool_calls`. `before` is the ID of the last event you have |
+| `GET`, `PUT` | `/workspaces/:id/retention` | owner | `{ runDays, auditDays }`, 7 to 3650. `null` keeps everything. `GET` with both as query also returns in `expired` how much would be deleted |
 
 ## Models and usage
 

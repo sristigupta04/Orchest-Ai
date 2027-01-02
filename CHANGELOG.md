@@ -1,8 +1,16 @@
 # Changelog
 
-## Unreleased (V2, phases 1 to 15)
+## Unreleased (V2, phases 1 to 16)
 
 ### Added
+- Change your password and end your other sessions in Settings.
+- `ALLOW_SIGN_UP=false`: only invited people can make an account.
+- `npm run admin` sets a new password or makes an account a platform admin.
+- A fresh installation has one agent, so the first task works without the demo data.
+- Container images and a Compose file for a whole server, with a [deployment guide](docs/DEPLOYMENT.md).
+- `npm run test:e2e` plays the journey of a new user in a real browser. `npm run test:load` measures a running stack.
+- CI on GitHub: lint, build, typecheck and tests.
+- Security headers for the web app and the API. `TRUST_PROXY` for servers behind a proxy.
 - Usage by provider, project, workflow, purpose and member, with average time per call.
 - Monthly limits for one provider or one member, and warnings at 80% and 100%.
 - Data retention for runs, chats and the audit trail. A filter for permission changes in the audit trail.
@@ -36,6 +44,10 @@
 - Run leases and a recovery sweep for team runs.
 
 ### Changed
+- The lead of a team can give back a finished result word for word. Before, it often shortened the result and dropped the sources.
+- A new agent starts without tools. Before, every tool was selected.
+- One model answer can have 8,192 tokens instead of 4,096. Long reports were cut off.
+- Creating a task opens its run.
 - `GET /usage` returns `groups` instead of `byModel` and `byAgent`.
 - Answers show headings, lists, tables and links. Images in answers are not loaded.
 - Stopping a run also ends a model call that is in progress. Before, it waited for the answer.

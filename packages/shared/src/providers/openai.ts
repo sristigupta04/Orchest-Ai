@@ -9,7 +9,7 @@ import type {
   LlmToolCall,
   ProviderConfigSummary,
 } from './types.js';
-import { ProviderError } from './types.js';
+import { PROVIDER_OUTPUT_TOKEN_CAP, ProviderError } from './types.js';
 
 export const DEFAULT_OPENAI_BASE_URL = 'https://api.openai.com/v1';
 
@@ -145,7 +145,7 @@ export class OpenAIProvider implements LlmProvider {
       messages: toOpenAIMessages(request.system, request.messages, this.name === 'gemini'),
     };
     // OpenAI's newer models reject max_tokens; most compatible services only know max_tokens.
-    body[this.baseUrl === DEFAULT_OPENAI_BASE_URL ? 'max_completion_tokens' : 'max_tokens'] = request.maxTokens ?? 4096;
+    body[this.baseUrl === DEFAULT_OPENAI_BASE_URL ? 'max_completion_tokens' : 'max_tokens'] = request.maxTokens ?? PROVIDER_OUTPUT_TOKEN_CAP;
     if (request.tools && request.tools.length > 0) {
       body.tools = request.tools.map((tool) => ({
         type: 'function',

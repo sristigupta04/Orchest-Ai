@@ -1,10 +1,10 @@
 # OrchestAI
 
-AI agent orchestration platform. Run one agent or a team of agents, and approve plans and sensitive actions before they happen.
+Run one AI agent or a team of them, and approve plans and sensitive actions before they happen.
 
-**Status:** phases 1 to 11 of the [V2 plan](docs/V2_IMPLEMENTATION_PLAN.md) are built. Cloudflare Workers AI is tested with real models. Web search is tested too. Other AI providers and GitHub are not tested live yet. See [what works and what does not](docs/IMPLEMENTATION_STATUS.md).
+**Status:** all 16 phases of the [V2 plan](docs/V2_IMPLEMENTATION_PLAN.md) are built. Cloudflare Workers AI and web search are tested with real services. Other AI providers, GitHub, Slack, Discord, Notion and Google Workspace need accounts and are not tested live yet. See [what works and what does not](docs/IMPLEMENTATION_STATUS.md) and [what is next](docs/ROADMAP.md).
 
-You create a project, give it a task, and an agent run starts. The worker picks the job from RabbitMQ, calls the configured LLM provider, and pauses the run whenever the agent wants to use a tool that needs human permission (for example `web_search`). A reviewer approves or rejects the action in the approval inbox. A rejected action never runs.
+You create a project and give it a task. An agent starts to work, and waits whenever it wants to use a tool that needs permission, for example a web search. A person approves or rejects that on the Approvals page. A rejected action never runs.
 
 ## Highlights
 
@@ -37,14 +37,14 @@ apps/
 packages/
   shared/     Types, states, schemas, queue contract, providers, tools, redaction
   config/     Shared configuration helpers
-infra/docker/ Docker Compose for PostgreSQL and RabbitMQ
-scripts/      setup, verify, health-check, clean, prisma wrapper
-docs/         Architecture, local development, API reference
+infra/docker/ Docker Compose for development and for a whole server, image build
+scripts/      setup, verify, health check, browser journey, load check
+docs/         See the list at the end
 ```
 
 ## Quick start
 
-Requirements: Node.js 20+ (tested on v26), npm, Docker Desktop (or Docker Engine with Compose).
+Requirements: Node.js 22.12+ (tested on v22 and v26), npm, Docker Desktop (or Docker Engine with Compose).
 
 ```bash
 npm install
@@ -83,7 +83,9 @@ Sign in with the seeded local demo account:
 - Email: `demo@orchestai.local`
 - Password: `orchestai-demo`
 
-These credentials are for local development only. The password is stored as a bcrypt hash in the database.
+This account is for local development only. The seed refuses to create it when `NODE_ENV=production`.
+
+To run it on a server, see [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md).
 
 ## Ports
 
@@ -91,7 +93,7 @@ These credentials are for local development only. The password is stored as a bc
 | --- | --- |
 | Web app | http://127.0.0.1:3000 |
 | API | http://127.0.0.1:4000 |
-| PostgreSQL | `127.0.0.1:55432` (host port 5432 is often taken; see `docs/LOCAL_DEVELOPMENT.md`) |
+| PostgreSQL | `127.0.0.1:55432` (host port 5432 is often taken; see `docs/DEVELOPMENT_GUIDE.md`) |
 | RabbitMQ AMQP | `127.0.0.1:5672` |
 | RabbitMQ management UI | http://127.0.0.1:15672 |
 
@@ -107,13 +109,13 @@ These credentials are for local development only. The password is stored as a bc
 1. Create a project (or open **Getting Started**).
 2. Go to **New task** and pick the seeded **General Assistant** agent, which can use `web_search`.
 3. Write instructions that start with `Search: <your query>`, for example `Search: AI agent orchestration best practices`.
-4. The agent requests `web_search`. The run moves to `awaiting_approval` and the request appears in **Approval inbox**.
+4. The agent requests `web_search`. The run moves to `awaiting_approval` and the request appears in **Approvals**.
 5. **Approve:** the API publishes a resume job, the worker executes the real Tavily tool and finishes the run. Without `TAVILY_API_KEY` the tool fails with a clear "not configured" error; the run ends `failed`.
 6. **Reject:** the run ends `rejected`, the tool is never executed, and no job is published.
 
 To use real services:
 
-- `TAVILY_API_KEY` enables the real `web_search` tool. Create a key at tavily.com, add it to `.env` and restart the API and worker. Each search needs approval unless the platform admin changes that in **Tool registry**.
+- `TAVILY_API_KEY` enables the real `web_search` tool. Create a key at tavily.com, add it to `.env` and restart the API and worker. Each search needs approval unless the platform admin changes that in **Tools**.
 
 To use another AI provider, open **Settings**, connect it with your API key, then choose it on an agent. Apart from Cloudflare, keys in `.env` are not used for runs. A Claude or ChatGPT subscription is not an API key.
 
@@ -130,6 +132,9 @@ To use another AI provider, open **Settings**, connect it with your API key, the
 | `npm test` | Build shared, then run shared, API and worker tests |
 | `npm run test:unit` / `test:integration` | Subsets of the test suite |
 | `npm run verify` | typecheck, lint, build, test (`-- --fast` skips tests) |
+| `npm run test:e2e` | Play the journey of a new user in a real browser against the running stack |
+| `npm run test:load` | Measure the running stack with 20 people and 60 runs |
+| `npm run admin -- reset-password <email>` | Set a new password for an account. `make-admin <email>` makes it a platform admin |
 | `npm run health` | Check API liveness/readiness, web, RabbitMQ management |
 | `npm run infra:up` / `infra:down` / `infra:ps` / `infra:logs` | Docker Compose helpers |
 | `npm run db:generate` / `db:migrate` / `db:migrate:dev` / `db:seed` / `db:studio` | Prisma helpers |
@@ -145,11 +150,16 @@ Integration tests use `TEST_DATABASE_URL` (database `orchestai_test`) and apply 
 
 ## Documentation
 
-- [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) — components, run lifecycle, queue design, safety invariants
-- [docs/LOCAL_DEVELOPMENT.md](docs/LOCAL_DEVELOPMENT.md) — environment, commands, troubleshooting
-- [docs/API.md](docs/API.md) — REST API reference
-- [docs/INTEGRATIONS.md](docs/INTEGRATIONS.md) — MCP servers and plugins
-- [docs/SECURITY.md](docs/SECURITY.md) — access rules, secrets, known gaps
-- [docs/IMPLEMENTATION_STATUS.md](docs/IMPLEMENTATION_STATUS.md) — what is done, tested and missing
-- [docs/V2_IMPLEMENTATION_PLAN.md](docs/V2_IMPLEMENTATION_PLAN.md) — roadmap
-- [CHANGELOG.md](CHANGELOG.md)
+| File | Content |
+| --- | --- |
+| [DEVELOPMENT_GUIDE](docs/DEVELOPMENT_GUIDE.md) | Setup, variables, commands, tests, common problems |
+| [DEPLOYMENT](docs/DEPLOYMENT.md) | Running it on a server: TLS, backups, updates, accounts |
+| [ARCHITECTURE](docs/ARCHITECTURE.md) | The parts and how they work |
+| [SYSTEM_DESIGN](docs/SYSTEM_DESIGN.md) | Why it is built this way, what happens when something breaks, measured load |
+| [DATABASE_SCHEMA](docs/DATABASE_SCHEMA.md) | What each table is for |
+| [API_REFERENCE](docs/API_REFERENCE.md) | REST API |
+| [INTEGRATIONS](docs/INTEGRATIONS.md) | MCP servers and plugins |
+| [SECURITY](docs/SECURITY.md) | Access rules, secrets, known gaps |
+| [IMPLEMENTATION_STATUS](docs/IMPLEMENTATION_STATUS.md) | What is done, tested and missing |
+| [ROADMAP](docs/ROADMAP.md) | What is open |
+| [CHANGELOG](CHANGELOG.md) | Changes |

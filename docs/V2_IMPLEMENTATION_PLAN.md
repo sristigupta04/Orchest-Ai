@@ -25,7 +25,7 @@ Each phase ships only when its migration, API, screen and tests work together. P
 
 - **No new services.** The API, worker, RabbitMQ and PostgreSQL stay as they are.
 - **A team run is a parent run with child runs.** It reuses the existing logs, leases, approvals, budgets and cancellation.
-- **The plan is approved through the existing approval inbox.** No agent in a team starts before a person approves the plan.
+- **The plan is approved through the existing Approvals page.** No agent in a team starts before a person approves the plan.
 - **Shared V1 agents become built-in agents.** Everyone could already see them. Now only the platform admin can change them, and anyone can copy them.
 - **Estimated cost needs a price you enter.** The product ships no price list or model scores, because they would be guesses.
 - **The mock provider is never a silent fallback.**

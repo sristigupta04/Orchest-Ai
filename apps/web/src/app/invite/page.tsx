@@ -29,7 +29,7 @@ export default function InvitePage() {
 
   if (token === null) return null;
   return (
-    <div className="flex min-h-screen items-center justify-center bg-slate-50 p-4">
+    <main className="flex min-h-screen items-center justify-center bg-slate-50 p-4">
       <Card className="w-full max-w-md space-y-4 p-6">
         <h1 className="text-lg font-semibold text-slate-900">Workspace invitation</h1>
         <p className="text-sm text-slate-600">
@@ -57,10 +57,10 @@ export default function InvitePage() {
             </Button>
           )}
           <LinkButton href="/dashboard" variant="secondary">
-            Go to dashboard
+            Go to the overview
           </LinkButton>
         </div>
       </Card>
-    </div>
+    </main>
   );
 }

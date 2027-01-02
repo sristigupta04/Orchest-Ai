@@ -17,11 +17,24 @@
 
 The **platform admin** (the first account) also controls built-in agents and the tool rules that apply to every workspace.
 
+## Accounts
+
+- The first account becomes the platform admin. With `ALLOW_SIGN_UP=false`, everyone after that needs an invitation for exactly their email address.
+- Changing the password needs the current one and ends all other sessions. **Settings** can also end them without a new password.
+- Every request checks the account in the database, so an ended session stops at once.
+- There are at most 20 tries per minute and address for signing in, making an account and changing a password.
+- The seed does not create the demo account with its public password when `NODE_ENV=production`.
+
+## Browser protection
+
+- The web app sends a content policy: no frames around it, no plugins, and requests only to its own address and the API. Inline scripts are allowed, because Next.js needs them for pages that are built in advance.
+- API answers are never cached and cannot be shown as a page.
+
 ## Secrets
 
 - AI keys and GitHub tokens are encrypted with AES-256-GCM. The API returns only the last four characters of a key.
 - A run uses the keys of the person who started it. It never uses the keys of another member or of the project owner.
-- Cloudflare is the one exception: when `CLOUDFLARE_ACCOUNT_ID` and `CLOUDFLARE_API_TOKEN` are set on the server, everyone who can sign in uses that account and shares its free allowance. Anyone can create an account, so do not open sign-up to the public with a shared account on a paid plan. Use a token that can only use Workers AI.
+- Cloudflare is the one exception: when `CLOUDFLARE_ACCOUNT_ID` and `CLOUDFLARE_API_TOKEN` are set on the server, everyone who can sign in uses that account and shares its free allowance. Keep `ALLOW_SIGN_UP=false` on a server that strangers can reach, above all with a paid plan. Use a token that can only use Workers AI.
 - In production the API refuses to start with a short or placeholder `AUTH_SECRET`.
 - Losing `CONNECTION_ENCRYPTION_KEY` makes saved keys unreadable. Back it up.
 
@@ -90,6 +103,11 @@ The **platform admin** (the first account) also controls built-in agents and the
 
 - An agent that reads private data and the web in the same run can still be misled. Give such agents few tools, and keep approvals on.
 
-- The sign-in token is in browser storage.
-- No email verification, password reset or two-factor sign-in.
+- The sign-in token is in browser storage. A script that gets into the page could read it.
+- OrchestAI sends no email. So nobody has proved that an address is theirs, and a lost password needs the person who runs the server.
+- No two-factor sign-in.
+- `npm audit` reports 7 findings (checked 2027-01-02) from four packages. None was shown to be usable against OrchestAI, but nobody outside has checked that:
+  - `postcss` inside Next.js 15: reads only our own style files, while building. The fix is Next.js 16.
+  - `deepmerge-ts` and `effect` inside the Prisma command line tool: read only our own configuration. No fixed Prisma 6 exists.
+  - Zod 3 can use much memory on very large lists. The API refuses bodies above 1 MB, or 12.5 MB for a document from a signed-in member, and that limits the effect. The fix is Zod 4.
 - Rate limits are per client address and kept in memory, so they reset when the API restarts and are not shared between API servers.

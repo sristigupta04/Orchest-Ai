@@ -176,7 +176,7 @@ export default function NewTaskPage() {
                     <input type="radio" name="mode" value={value} checked={mode === value} onChange={() => setMode(value)} className="mt-1" />
                     <span>
                       <span className="block text-sm font-medium text-slate-800">{label}</span>
-                      <span className="block text-xs text-slate-500">{help}</span>
+                      <span className="block text-xs text-slate-600">{help}</span>
                     </span>
                   </label>
                 ))}

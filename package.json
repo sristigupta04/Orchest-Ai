@@ -8,7 +8,7 @@
     "packages/*"
   ],
   "engines": {
-    "node": ">=20"
+    "node": ">=22.12"
   },
   "scripts": {
     "build": "npm run build -w @orchestai/shared && npm run build -w @orchestai/api && npm run build -w @orchestai/worker && npm run build -w @orchestai/web",

@@ -70,7 +70,7 @@ export default function LoginPage() {
   };
 
   return (
-    <div className="flex min-h-screen items-center justify-center bg-slate-50 px-4 py-10">
+    <main className="flex min-h-screen items-center justify-center bg-slate-50 px-4 py-10">
       <div className="grid w-full max-w-4xl grid-cols-1 overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-card lg:grid-cols-2">
         <div className="hidden flex-col justify-between bg-gradient-to-br from-ocean-600 via-ocean-700 to-ocean-900 p-10 text-white lg:flex">
           <div>
@@ -127,7 +127,7 @@ export default function LoginPage() {
               }}
               className={cx(
                 'rounded-md py-1.5 font-medium transition-colors',
-                mode === 'login' ? 'bg-white text-slate-900 shadow-sm' : 'text-slate-500 hover:text-slate-700',
+                mode === 'login' ? 'bg-white text-slate-900 shadow-sm' : 'text-slate-600 hover:text-slate-800',
               )}
             >
               Sign in
@@ -143,7 +143,7 @@ export default function LoginPage() {
               }}
               className={cx(
                 'rounded-md py-1.5 font-medium transition-colors',
-                mode === 'register' ? 'bg-white text-slate-900 shadow-sm' : 'text-slate-500 hover:text-slate-700',
+                mode === 'register' ? 'bg-white text-slate-900 shadow-sm' : 'text-slate-600 hover:text-slate-800',
               )}
             >
               Create account
@@ -208,6 +208,6 @@ export default function LoginPage() {
           )}
         </div>
       </div>
-    </div>
+    </main>
   );
 }

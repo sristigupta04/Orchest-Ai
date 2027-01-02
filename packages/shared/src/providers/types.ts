@@ -80,6 +80,9 @@ export interface LlmProvider {
   configSummary(): ProviderConfigSummary;
 }
 
+/** The longest answer of one model call. Models that think first spend a part of it on thinking. */
+export const PROVIDER_OUTPUT_TOKEN_CAP = 8192;
+
 export class ProviderError extends Error {
   readonly code: string;
   readonly retryable: boolean;

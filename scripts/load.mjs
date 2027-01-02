@@ -49,7 +49,7 @@ const queued = await Promise.all(
 const queuedIn = performance.now() - queueBegin;
 const ids = new Set(queued.map(({ run }) => run.id));
 
-const paths = ['/dashboard', '/tasks', '/runs?limit=50', '/projects', '/agents', '/approvals?status=pending&limit=50', '/notifications', '/usage', `/runs/${queued[0].run.id}`];
+const paths = ['/dashboard/stats', '/tasks', '/runs?limit=50', '/projects', '/agents', '/approvals?status=pending&limit=50', '/notifications', '/usage', `/runs/${queued[0].run.id}`];
 const times = new Map(paths.map((path) => [path, []]));
 const bad = new Map();
 let allDone = 0;

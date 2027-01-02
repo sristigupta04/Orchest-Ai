@@ -1,6 +1,6 @@
 # Implementation status
 
-Last checked: 2027-01-01. States: **Done** (built and tested), **Partial**, **Missing**, **Needs live check** (built, tested only against fake responses).
+Last checked: 2027-01-02. States: **Done** (built and tested), **Partial**, **Missing**, **Needs live check** (built, tested only against fake responses).
 
 ## Phases
 
@@ -21,7 +21,7 @@ Last checked: 2027-01-01. States: **Done** (built and tested), **Partial**, **Mi
 | 13 | Visual workflow engine | Done | Live: four templates, a schedule and a signed webhook. See below |
 | 14 | Product screens | Done | Chat, tasks, logs, notifications and the overview were added. Every built feature has a screen |
 | 15 | Usage, limits and governance | Done | Limits and warnings were checked with the real model. No traces for outside tools such as OpenTelemetry |
-| 16 | Production readiness | Partial | No load test, deployment guide, backups or CI |
+| 16 | Production readiness | Done | Containers, backup and restore, CI, browser journey and load check were run. Not tried on a public server. No outside security test |
 
 ## What was added in V2
 
@@ -51,6 +51,8 @@ Last checked: 2027-01-01. States: **Done** (built and tested), **Partial**, **Mi
 | Chat | `/conversations` | Chat | `routes/chat.ts`, `components/Chat.tsx` |
 | Notifications | `/notifications` | Notifications | `shared/src/notifications.ts`, `routes/activity.ts` |
 | Task list, run again, workspace log | `/tasks`, `/tasks/:id/runs`, `/logs` | Tasks, Logs | `services/tasks.ts`, `routes/activity.ts` |
+| Accounts: closed sign-up, password change, ending sessions | `/auth/options`, `/auth/password`, `/auth/end-other-sessions` | Sign-in, Settings | `routes/auth.ts`, `cli/admin.ts` |
+| Containers, CI, journey and load check | - | - | `infra/docker/`, `.github/workflows/ci.yml`, `scripts/e2e.mjs`, `scripts/load.mjs` |
 | GitHub connection screens | `/github/*` | Settings, `/github/setup` | `components/GitHubConnection.tsx` |
 
 ## Database migrations
@@ -66,16 +68,45 @@ Last checked: 2027-01-01. States: **Done** (built and tested), **Partial**, **Mi
 - `20270109090000_workflows`: adds tables for workflows and API keys.
 - `20270110090000_chat_and_notifications`: adds two tables and one column.
 - `20270111090000_limits_and_retention`: adds one table and two columns. Nothing is deleted until an owner sets a time.
+- `20270112090000_session_version`: adds one column. Existing sessions stay valid.
 
 ## Test evidence
 
 | Suite | Tests | Uses |
 | --- | --- | --- |
 | Shared | 106 | No infrastructure |
-| API | 86 | Real PostgreSQL, fake job queue |
-| Worker | 66 | Real PostgreSQL and RabbitMQ, fake network replies |
+| API | 90 | Real PostgreSQL, fake job queue |
+| Worker | 68 | Real PostgreSQL and RabbitMQ, fake network replies |
 
-A browser run on the real local stack (web, API, worker, PostgreSQL, RabbitMQ) covered: sign in, team creation, AI connection, routing with a failing first model, team plan, invitation of a second person, approval by that person, completion, usage and audit trail. The AI in that run was the mock provider and a local stand-in server. The script is not part of the repository.
+The same suites pass on GitHub's machines (`.github/workflows/ci.yml`).
+
+An earlier browser run with a stand-in AI server covered what the journey below leaves out: a failing first model, and the invitation of a second person who then approves. That script is not part of the repository.
+
+### Journey of a new user, 2027-01-02
+
+`npm run test:e2e` passed on the local stack with real answers from Cloudflare and real searches by Tavily, in 154 seconds. During the team run the worker was killed with `kill -9` and started again.
+
+| Step of the directive | Seen in the browser |
+| --- | --- |
+| 1, 2 Account and workspace | New account, new team workspace |
+| 3, 4 AI provider | The server's shared Cloudflare account. The key itself was checked with **Test shared account**, which only the platform admin sees |
+| 5 to 9 Agents | Two agents with an automatic model, one with a skill, one with web search. Six searches per hour, each approved |
+| 10 Workflow | "Meeting notes to tasks" created, published and run. Two steps ran at the same time |
+| 11 to 14 Team task | "Compare the VAT on bread in Portugal and Spain". Plan with three steps, two at the same time |
+| 15, 16 Tools and approvals | Plan and both searches waited for a person, then ran |
+| 17, 18 Result | The lead checked the results. The report is saved with its sources |
+| 19, 20 Progress, logs, usage | Live status, log search, tokens per agent, notification |
+| 21 Recovery | Both interrupted steps went on after about a minute. No search ran twice |
+
+The first tries found problems that the other tests had not: the lead dropped all sources, answers were cut at 4,096 tokens, new agents got every tool, and the new-task page did not open the run. All four are fixed.
+
+### Load, 2027-01-02
+
+20 people reading and 60 runs at the same time: 95% of 3,590 answers under 25 ms, no errors. See [SYSTEM_DESIGN.md](SYSTEM_DESIGN.md#measured-load).
+
+### Containers, 2027-01-02
+
+All images were built and started from empty. Checked: migrations, first account becomes admin, second sign-up refused, a run, Chromium in the worker, sign-in by browser, setting a new password by command, backup, and a restore that undid a later change. In the test, the base image had the certificate of our network added.
 
 ## Live integrations
 
@@ -140,5 +171,5 @@ Not verified, because each needs a credential that is not available:
 - Budgets are checked before each call. Parallel calls can go slightly over.
 - A cost limit ignores calls with no reported cost and no entered price. Use a token limit as well.
 - If one step of a team run fails, the run fails. Finished step results stay readable, but there is no "retry this step" button.
-- The sign-in token is kept in browser storage. A script injection bug would expose it. Move it to an HttpOnly cookie before public use.
-- There is no password reset and no email verification. An invitation checks the account's email address, but nobody has proved that they own that address.
+- The sign-in token is in browser storage, and OrchestAI sends no email. [SECURITY.md](SECURITY.md#known-gaps) lists this and other gaps.
+- The workflow editor and the chat were checked with a program for accessibility, not by a person with a screen reader.

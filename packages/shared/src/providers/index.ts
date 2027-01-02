@@ -8,7 +8,7 @@ import { OpenAIProvider } from './openai.js';
 import { ProviderError, type LlmProvider, type ProviderConfigSummary } from './types.js';
 
 export * from './types.js';
-export { AnthropicProvider, DEFAULT_ANTHROPIC_BASE_URL, PROVIDER_OUTPUT_TOKEN_CAP } from './anthropic.js';
+export { AnthropicProvider, DEFAULT_ANTHROPIC_BASE_URL } from './anthropic.js';
 export type { AnthropicProviderOptions } from './anthropic.js';
 export { OpenAIProvider, DEFAULT_OPENAI_BASE_URL } from './openai.js';
 export type { OpenAIProviderOptions } from './openai.js';
