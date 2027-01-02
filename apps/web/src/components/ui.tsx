@@ -88,10 +88,8 @@ export function Button({
 // Cards and layout
 // ---------------------------------------------------------------------------
 
-export function Card({ className, children }: { className?: string; children: ReactNode }) {
-  return (
-    <div className={cx('rounded-xl border border-slate-200 bg-white shadow-card', className)}>{children}</div>
-  );
+export function Card({ className, ...props }: HTMLAttributes<HTMLDivElement>) {
+  return <div {...props} className={cx('rounded-xl border border-slate-200 bg-white shadow-card', className)} />;
 }
 
 export function CardHeader({
@@ -125,6 +123,10 @@ export function PageHeader({
   description?: string;
   actions?: ReactNode;
 }) {
+  // Tabs, the history and screen readers use the title of the document.
+  useEffect(() => {
+    document.title = `${title} | OrchestAI`;
+  }, [title]);
   return (
     <div className="mb-6 flex flex-wrap items-start justify-between gap-4">
       <div className="min-w-0">

@@ -91,7 +91,7 @@ export default function ApprovalsPage() {
   return (
     <div>
       <PageHeader
-        title="Approval inbox"
+        title="Approvals"
         description="Runs pause here when a tool or a team plan needs permission. Rejected requests never execute."
       />
 

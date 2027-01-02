@@ -263,7 +263,7 @@ export default function ToolsPage() {
       )}
 
       {loading && !tools ? (
-        <LoadingBlock label="Loading tool registry…" />
+        <LoadingBlock label="Loading tools…" />
       ) : !tools || tools.length === 0 ? (
         <Card>
           <EmptyState
@@ -274,7 +274,7 @@ export default function ToolsPage() {
       ) : (
         <div className="space-y-4">
           {tools.map((tool) => (
-            <Card key={tool.name}>
+            <Card key={tool.name} data-testid={`tool-${tool.name}`}>
               <CardHeader
                 title={
                   <span className="flex flex-wrap items-center gap-2">

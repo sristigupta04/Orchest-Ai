@@ -27,6 +27,10 @@ export interface ApiConfig {
   /** 32-byte base64 key for AES-256-GCM encryption of connection secrets. */
   encryptionKey: string | null;
   allowLocalAiEndpoints: boolean;
+  /** False: only people with an invitation can create an account. The first account is always allowed. */
+  openSignUp: boolean;
+  /** Addresses of the reverse proxy in front of the API. Needed for rate limits per client address. */
+  trustProxy: string | false;
   github: GitHubConfig | null;
 }
 
@@ -69,6 +73,8 @@ export function loadConfig(env: Record<string, string | undefined> = process.env
     rabbitmqUrl: env.RABBITMQ_URL?.trim() || 'amqp://orchestai:orchestai_dev_password@127.0.0.1:5672',
     encryptionKey: env.CONNECTION_ENCRYPTION_KEY?.trim() || null,
     allowLocalAiEndpoints: env.ALLOW_LOCAL_AI_ENDPOINTS === 'true',
+    openSignUp: env.ALLOW_SIGN_UP?.trim() !== 'false',
+    trustProxy: env.TRUST_PROXY?.trim() || false,
     github: loadGitHubConfig(env),
   };
 }

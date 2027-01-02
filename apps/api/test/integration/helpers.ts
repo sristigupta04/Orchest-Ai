@@ -97,7 +97,7 @@ export async function resetDatabase(prisma: PrismaClient): Promise<void> {
 export const TEST_AUTH_SECRET = 'integration-test-secret-0123456789abcdef0123456789abcdef';
 
 /** App with a fake queue, plus helpers to register people and call the API as them. */
-export async function createTestApp(options: { fetchImpl?: typeof fetch } = {}) {
+export async function createTestApp(options: { fetchImpl?: typeof fetch; openSignUp?: boolean } = {}) {
   prepareTestDatabase();
   const prisma = createTestPrisma();
   await resetDatabase(prisma);
@@ -115,6 +115,8 @@ export async function createTestApp(options: { fetchImpl?: typeof fetch } = {}) 
       rabbitmqUrl: 'amqp://unused',
       encryptionKey: Buffer.alloc(32, 5).toString('base64'),
       allowLocalAiEndpoints: false,
+      openSignUp: options.openSignUp ?? true,
+      trustProxy: false,
       github: null,
     },
     prisma,

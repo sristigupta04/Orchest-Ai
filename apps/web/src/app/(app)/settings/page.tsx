@@ -11,6 +11,7 @@ import {
   PageHeader,
 } from '@/components/ui';
 import { AiConnections } from '@/components/AiConnections';
+import { Password } from '@/components/Password';
 import { GitHubConnection } from '@/components/GitHubConnection';
 
 export default function SettingsPage() {
@@ -80,6 +81,7 @@ export default function SettingsPage() {
             )}
           </Card>
 
+          <Password />
           <AiConnections />
           <GitHubConnection />
         </div>

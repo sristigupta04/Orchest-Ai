@@ -46,7 +46,7 @@ function errorBody(code: string, message: string, details?: unknown) {
 
 export async function buildApp(options: BuildAppOptions): Promise<FastifyInstance> {
   const logger = options.logger ?? createLogger('api');
-  const app = Fastify({ logger: false, bodyLimit: 1024 * 1024 }) as unknown as FastifyInstance;
+  const app = Fastify({ logger: false, bodyLimit: 1024 * 1024, trustProxy: options.config.trustProxy }) as unknown as FastifyInstance;
 
   await app.register(cors, {
     origin: options.config.webOrigins,
@@ -95,12 +95,18 @@ export async function buildApp(options: BuildAppOptions): Promise<FastifyInstanc
     // Read the user on every request so role changes and deleted accounts apply at once.
     const user = await app.prisma.user.findUnique({
       where: { id: session.id },
-      select: { id: true, email: true, name: true, role: true },
+      select: { id: true, email: true, name: true, role: true, sessionVersion: true },
     });
     if (!user) throw unauthorized('Session user no longer exists');
-    request.user = user;
+    if (user.sessionVersion !== session.sessionVersion) throw unauthorized('This session was ended. Sign in again.');
+    request.user = { id: user.id, email: user.email, name: user.name, role: user.role };
   }
   app.decorate('authenticate', authenticate);
+
+  // Answers are data. A browser must never run or frame them.
+  app.addHook('onRequest', async (_request, reply) => {
+    reply.header('x-content-type-options', 'nosniff').header('content-security-policy', "default-src 'none'; frame-ancestors 'none'").header('cache-control', 'no-store');
+  });
 
   app.addHook('onResponse', async (request, reply) => {
     logger.info('Request completed', {

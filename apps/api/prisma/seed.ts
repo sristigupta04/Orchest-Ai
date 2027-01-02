@@ -89,6 +89,9 @@ async function main(): Promise<void> {
 
   const email = (process.env.SEED_USER_EMAIL || 'demo@orchestai.local').trim().toLowerCase();
   const password = process.env.SEED_USER_PASSWORD || 'orchestai-demo';
+  if (process.env.NODE_ENV === 'production' && !process.env.SEED_USER_PASSWORD) {
+    throw new Error('The demo password is public. Set SEED_USER_PASSWORD, or skip the seed and create the first account in the web app.');
+  }
   const existingUser = await prisma.user.findUnique({ where: { email } });
   const user =
     existingUser ??

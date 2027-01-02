@@ -16,14 +16,26 @@ export default function LoginPage() {
   const router = useRouter();
   const [mode, setMode] = useState<'login' | 'register'>('login');
   const [name, setName] = useState('');
-  const [email, setEmail] = useState('demo@orchestai.local');
+  const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
+  const [options, setOptions] = useState<{ firstAccount: boolean; openSignUp: boolean; demoAccount: boolean } | null>(null);
+  const [invite, setInvite] = useState<string | null>(null);
+  const canRegister = !options || options.openSignUp || invite !== null;
 
   useEffect(() => {
     if (getToken()) router.replace(nextPage());
+    setInvite(window.sessionStorage.getItem('orchestai.invite'));
+    void api<NonNullable<typeof options>>('/auth/options', { auth: false }).then(
+      (result) => {
+        setOptions(result);
+        if (result.firstAccount) setMode('register');
+        else if (result.demoAccount) setEmail((current) => current || 'demo@orchestai.local');
+      },
+      (err) => setError(errorMessage(err)),
+    );
   }, [router]);
 
   const onSubmit = async (event: FormEvent) => {
@@ -45,7 +57,7 @@ export default function LoginPage() {
     try {
       const response = await api<AuthResponse>(mode === 'login' ? '/auth/login' : '/auth/register', {
         method: 'POST',
-        body: parsed.data,
+        body: mode === 'register' && invite ? { ...parsed.data, inviteToken: invite } : parsed.data,
         auth: false,
       });
       setSession(response.token, response.user);
@@ -68,19 +80,16 @@ export default function LoginPage() {
               </span>
               <span className="text-lg font-semibold tracking-tight">OrchestAI</span>
             </div>
-            <h1 className="mt-10 text-2xl font-semibold leading-snug">
-              Orchestrate AI agents with human control over sensitive actions.
-            </h1>
+            <p className="mt-10 text-2xl font-semibold leading-snug">AI agents that work for you, and ask before they act.</p>
             <p className="mt-3 text-sm leading-relaxed text-ocean-100">
-              Create tasks, run agent workflows, monitor every step and approve or reject tool actions
-              before they execute.
+              Give agents a task, follow every step, and decide about the actions that matter.
             </p>
           </div>
           <ul className="space-y-2 text-sm text-ocean-100">
-            <li>• Durable job queue with retries and dead-letter handling</li>
-            <li>• Human approval workflow for tool calls</li>
-            <li>• Mock provider for local development</li>
-            <li>• Real Tavily web search when configured</li>
+            <li>Agents that use tools, skills, documents and MCP servers</li>
+            <li>Teams of agents and visual workflows</li>
+            <li>Approval by a person before anything is changed or sent</li>
+            <li>Costs, limits and a history of every step</li>
           </ul>
         </div>
 
@@ -92,18 +101,25 @@ export default function LoginPage() {
             <span className="font-semibold text-slate-900">OrchestAI</span>
           </div>
 
-          <h2 className="text-xl font-semibold tracking-tight text-slate-900">
+          <h1 className="text-xl font-semibold tracking-tight text-slate-900">
             {mode === 'login' ? 'Sign in to your workspace' : 'Create your account'}
-          </h2>
+          </h1>
           <p className="mt-1 text-sm text-slate-500">
             {mode === 'login'
-              ? 'Use the seeded demo account or your own account.'
-              : 'The first account created becomes the workspace admin.'}
+              ? canRegister
+                ? 'Use your email address and password.'
+                : 'You need an invitation link to create an account here.'
+              : options?.firstAccount
+                ? 'This is the first account, so it becomes the admin of this installation.'
+                : invite
+                  ? 'Use the email address that was invited.'
+                  : 'You get your own workspace, and you can create team workspaces.'}
           </p>
 
           <div className="mt-6 grid grid-cols-2 rounded-lg bg-slate-100 p-1 text-sm">
             <button
               type="button"
+              aria-pressed={mode === 'login'}
               onClick={() => {
                 setMode('login');
                 setFieldErrors({});
@@ -118,6 +134,8 @@ export default function LoginPage() {
             </button>
             <button
               type="button"
+              disabled={!canRegister}
+              aria-pressed={mode === 'register'}
               onClick={() => {
                 setMode('register');
                 setFieldErrors({});
@@ -179,10 +197,15 @@ export default function LoginPage() {
             </Button>
           </form>
 
-          <div className="mt-6 rounded-lg border border-slate-200 bg-slate-50 px-3 py-2.5 text-xs leading-relaxed text-slate-500">
-            Seeded demo account: <span className="font-medium text-slate-700">demo@orchestai.local</span> /{' '}
+          {mode === 'login' && (
+            <p className="mt-4 text-xs text-slate-500">Forgot your password? OrchestAI sends no email. Ask the person who runs this server to reset it.</p>
+          )}
+          {options?.demoAccount && (
+          <div className="mt-4 rounded-lg border border-slate-200 bg-slate-50 px-3 py-2.5 text-xs leading-relaxed text-slate-600">
+            Demo account: <span className="font-medium text-slate-700">demo@orchestai.local</span> /{' '}
             <span className="font-medium text-slate-700">orchestai-demo</span> (local development only).
           </div>
+          )}
         </div>
       </div>
     </div>

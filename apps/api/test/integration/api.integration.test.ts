@@ -77,6 +77,8 @@ describe('OrchestAI API integration', () => {
       rabbitmqUrl: 'amqp://unused',
       encryptionKey: Buffer.alloc(32, 5).toString('base64'),
       allowLocalAiEndpoints: false,
+      openSignUp: true,
+      trustProxy: false,
       github: null,
     };
     app = await buildApp({

@@ -3,6 +3,7 @@ import { createLogger } from '@orchestai/shared';
 import { loadConfigWithEnvFile } from './config.js';
 import { buildApp } from './app.js';
 import { JobPublisher } from './rabbit.js';
+import { createFirstAgent } from './services/first-agent.js';
 import { syncToolDefinitions } from './services/tool-sync.js';
 
 async function main(): Promise<void> {
@@ -23,6 +24,7 @@ async function main(): Promise<void> {
 
   try {
     await syncToolDefinitions(prisma);
+    await createFirstAgent(prisma);
     logger.info('Tool definitions synchronized');
   } catch (error) {
     logger.error('Could not synchronize tool definitions', {

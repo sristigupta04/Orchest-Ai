@@ -148,7 +148,9 @@ export default function RunDetailPage() {
         description={`Run ${run.id} · project ${run.projectName ?? '—'}`}
         actions={
           <>
-            <StatusBadge status={run.status} />
+            <span data-testid="run-status">
+              <StatusBadge status={run.status} />
+            </span>
             {isActive && !run.parentRun && can('runs.cancel') && (
               <Button
                 variant="danger-outline"
@@ -216,7 +218,7 @@ export default function RunDetailPage() {
             {run.status === 'completed' && (
               <>
                 {hasOutputContent ? (
-                  <div className="rounded-lg border border-slate-200 p-4">
+                  <div data-testid="run-result" className="rounded-lg border border-slate-200 p-4">
                     <Answer>{run.output?.content ?? ''}</Answer>
                   </div>
                 ) : (
@@ -255,7 +257,7 @@ export default function RunDetailPage() {
               <p className="text-sm text-slate-600">
                 The run is paused and waits for approval. Review the request below or in the{' '}
                 <Link href="/approvals" className="font-medium text-ocean-700 hover:text-ocean-800">
-                  approval inbox
+                  Approvals page
                 </Link>
                 .
               </p>

@@ -116,7 +116,7 @@ export default function AgentsPage() {
 
   const openCreate = () => {
     setEditing(null);
-    setForm({ ...EMPTY_FORM, model: shared?.model ?? EMPTY_FORM.model, systemPrompt: DEFAULT_PROMPT, tools: tools.filter((tool) => tool.enabled).map((tool) => tool.name) });
+    setForm({ ...EMPTY_FORM, model: shared?.model ?? EMPTY_FORM.model, systemPrompt: DEFAULT_PROMPT });
     setFieldErrors({});
     setFormError(null);
     setFormOpen(true);
@@ -480,7 +480,7 @@ export default function AgentsPage() {
           <div>
             <p className="text-sm font-medium text-slate-700">Available tools</p>
             <p className="mt-0.5 text-xs text-slate-500">
-              The agent can only request the tools selected here. Approval requirements are configured in the tool registry.
+              The agent can use only the tools you select. Fewer tools mean less risk. The Tools page says which ones need approval.
             </p>
             <div className="mt-2 grid grid-cols-1 gap-2 sm:grid-cols-2">
               {tools.map((tool) => (

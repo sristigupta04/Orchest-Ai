@@ -1,0 +1,49 @@
+name: CI
+
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    services:
+      postgres:
+        image: postgres:17-alpine
+        env:
+          POSTGRES_USER: orchestai
+          POSTGRES_PASSWORD: orchestai_test_password
+          POSTGRES_DB: orchestai_test
+        ports: ['55432:5432']
+        options: --health-cmd "pg_isready -U orchestai" --health-interval 5s --health-timeout 5s --health-retries 10
+      rabbitmq:
+        image: rabbitmq:4-alpine
+        ports: ['5672:5672']
+        options: --health-cmd "rabbitmq-diagnostics -q ping" --health-interval 10s --health-timeout 10s --health-retries 10
+    env:
+      DATABASE_URL: postgresql://orchestai:orchestai_test_password@127.0.0.1:55432/orchestai_test?schema=public
+      TEST_DATABASE_URL: postgresql://orchestai:orchestai_test_password@127.0.0.1:55432/orchestai_test?schema=public
+      RABBITMQ_URL: amqp://guest:guest@127.0.0.1:5672
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npm run db:generate
+      - run: npm run lint
+      - run: npm run build
+      - run: npm run typecheck
+      # The browser tests use the Chrome that is installed on GitHub's machines.
+      - run: npm test
+        env:
+          BROWSER_EXECUTABLE_PATH: /usr/bin/google-chrome

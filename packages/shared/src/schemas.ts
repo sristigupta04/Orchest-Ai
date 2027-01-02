@@ -23,6 +23,13 @@ export const registerSchema = z.object({
   name: z.string().trim().min(2, 'Name must be at least 2 characters').max(80),
   email: emailSchema,
   password: passwordSchema,
+  /** Needed when only invited people may create an account. */
+  inviteToken: z.string().max(200).optional(),
+});
+
+export const changePasswordSchema = z.object({
+  currentPassword: z.string().min(1, 'Enter your current password').max(128),
+  newPassword: passwordSchema,
 });
 
 export const loginSchema = z.object({

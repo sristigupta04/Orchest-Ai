@@ -38,7 +38,9 @@ export function TeamPlan({ objective, steps }: { objective: string; steps: PlanS
               <div key={step.id} className="rounded-lg border border-slate-200 p-4">
                 <div className="flex items-start justify-between gap-2">
                   <p className="text-sm font-semibold text-slate-900">{step.title}</p>
-                  <StatusBadge status={step.childRun?.status === 'awaiting_approval' ? 'awaiting_approval' : step.status} />
+                  <span data-testid="plan-step-status">
+                    <StatusBadge status={step.childRun?.status === 'awaiting_approval' ? 'awaiting_approval' : step.status} />
+                  </span>
                 </div>
                 <p className="mt-1 text-xs text-slate-500">
                   {step.agentName}

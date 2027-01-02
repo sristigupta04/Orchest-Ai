@@ -279,6 +279,26 @@ describe('model gateway and team runs (PostgreSQL)', () => {
       ]);
     });
 
+    it.each([
+      ['**USE RESULT 2**', { status: 'completed', content: 'RESULT-report with https://source.example' }],
+      ['USE RESULT 7', { status: 'failed', content: undefined }],
+    ])('gives the person a finished result word for word when the lead answers %s', async (answer, expected) => {
+      const t = await setup({
+        kind: 'team',
+        agents,
+        reply: (body) => {
+          if (isPlanning(body)) return plan([['facts', 'Researcher'], ['report', 'Writer', ['facts']]]);
+          if (isSummary(body)) return answer;
+          return lastText(body).includes('DO-report') ? 'RESULT-report with https://source.example' : 'RESULT-facts';
+        },
+      });
+      await t.start();
+      await t.approvePlan();
+      const done = await t.read();
+      expect(done.status).toBe(expected.status);
+      expect((done.output as { content?: string } | null)?.content).toBe(expected.content);
+    });
+
     it('works end to end with the built-in mock provider', async () => {
       const t = await setup({ kind: 'team', agents, provider: 'mock', model: 'mock-orchestrator' });
       await t.start();
