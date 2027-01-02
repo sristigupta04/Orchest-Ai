@@ -44,7 +44,7 @@
 - Run leases and a recovery sweep for team runs.
 
 ### Changed
-- The lead of a team can give back a finished result word for word. Before, it often shortened the result and dropped the sources.
+- The lead of a team checks a finished report fact by fact and gives it back word for word. Before, it often rewrote the report and dropped its sources and format.
 - A new agent starts without tools. Before, every tool was selected.
 - One model answer can have 8,192 tokens instead of 4,096. Long reports were cut off.
 - Creating a task opens its run.

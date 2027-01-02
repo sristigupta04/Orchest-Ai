@@ -122,7 +122,8 @@ team run:  plan ──► approval ──► start ready steps ──► all don
 - A step receives its own instructions and the results of the steps it depends on, marked as data.
 - `advanceTeamRun` decides everything from the database, so duplicate jobs and restarts are safe. Every minute the worker wakes team runs that have been quiet for two minutes, in case a job was lost.
 - If a step fails, the steps that need it are skipped, the others finish, and the run ends as failed.
-- At the end, the lead agent checks the results. If one of them already is the full answer, it says so, and that result is returned word for word with its sources. Otherwise it writes the answer itself and must keep the links.
+- At the end, the lead agent checks the results. If the last step used all others, the lead first compares its facts with the other results and may only approve it or name a problem. An approved result is returned word for word, with its format and sources. After a named problem, the lead corrects it in a second call.
+- Without such a step, the lead writes the answer, or picks one result that is already complete.
 - Steps never change the task's status. Only the team run does.
 
 ## Providers

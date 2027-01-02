@@ -76,7 +76,7 @@ Last checked: 2027-01-02. States: **Done** (built and tested), **Partial**, **Mi
 | --- | --- | --- |
 | Shared | 106 | No infrastructure |
 | API | 90 | Real PostgreSQL, fake job queue |
-| Worker | 68 | Real PostgreSQL and RabbitMQ, fake network replies |
+| Worker | 70 | Real PostgreSQL and RabbitMQ, fake network replies |
 
 The same suites pass on GitHub's machines (`.github/workflows/ci.yml`).
 
@@ -99,6 +99,8 @@ An earlier browser run with a stand-in AI server covered what the journey below 
 | 21 Recovery | Both interrupted steps went on after about a minute. No search ran twice |
 
 The first tries found problems that the other tests had not: the lead dropped all sources, answers were cut at 4,096 tokens, new agents got every tool, and the new-task page did not open the run. All four are fixed.
+
+A later look showed that the lead also dropped the format that a skill asks for. It now checks a finished report and returns it unchanged. Measured with the default model: the format was kept in 3 of 3 journeys, before in 0 of 3. In 6 tries with a wrong number put into the report, the check found it 6 times. These are small samples with one kind of task.
 
 ### Workflow templates, 2027-01-02
 

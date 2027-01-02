@@ -270,12 +270,12 @@ describe('model gateway and team runs (PostgreSQL)', () => {
       expect(lastText(report)).toContain('RESULT-facts');
       expect(lastText(report)).toContain('RESULT-prices');
       expect(report.messages[0].content).toContain('You are Writer.');
-      // One plan call, three steps, one summary: nothing ran twice.
-      expect(requests).toHaveLength(5);
+      // One plan call, three steps, one check without a clear outcome, one summary: nothing ran twice.
+      expect(requests).toHaveLength(6);
       expect(await prisma.usageRecord.groupBy({ by: ['purpose'], _count: true, orderBy: { purpose: 'asc' } })).toMatchObject([
         { purpose: 'agent', _count: 3 },
         { purpose: 'plan', _count: 1 },
-        { purpose: 'summary', _count: 1 },
+        { purpose: 'summary', _count: 2 },
       ]);
     });
 
@@ -297,6 +297,39 @@ describe('model gateway and team runs (PostgreSQL)', () => {
       const done = await t.read();
       expect(done.status).toBe(expected.status);
       expect((done.output as { content?: string } | null)?.content).toBe(expected.content);
+    });
+
+    it('checks a result that uses all others, and writes again only with the problem found', async () => {
+      const t = await setup({
+        kind: 'team',
+        agents,
+        reply: (body) => {
+          if (isPlanning(body)) return plan([['facts', 'Researcher'], ['prices', 'Researcher', ['facts']], ['report', 'Writer', ['prices']]]);
+          if (isSummary(body)) return body.messages[0].content.includes('Your job is to check it') ? 'price 4, price 21, different\nREWRITE: The price is 4, not 21.' : 'CORRECTED';
+          return 'RESULT '.repeat(3000);
+        },
+      });
+      await t.start();
+      await t.approvePlan();
+      expect(await t.read()).toMatchObject({ status: 'completed', output: { content: 'CORRECTED' } });
+      const [check, answer, ...more] = requests.filter(isSummary);
+      expect(more).toEqual([]);
+      expect(check!.messages[0].content).toContain('USE RESULT 3');
+      // A shortened text would look cut off, so the checked result is sent whole.
+      expect(lastText(check!).split('[shortened]')).toHaveLength(3);
+      expect(answer!.messages[0].content).toContain('The price is 4, not 21.');
+    });
+
+    it('does not check first when no result uses all others', async () => {
+      const t = await setup({
+        kind: 'team',
+        agents,
+        reply: (body) => (isPlanning(body) ? plan([['facts', 'Researcher'], ['prices', 'Researcher']]) : isSummary(body) ? 'FINAL' : 'RESULT'),
+      });
+      await t.start();
+      await t.approvePlan();
+      expect(await t.read()).toMatchObject({ status: 'completed', output: { content: 'FINAL' } });
+      expect(requests.filter(isSummary)).toHaveLength(1);
     });
 
     it('works end to end with the built-in mock provider', async () => {
