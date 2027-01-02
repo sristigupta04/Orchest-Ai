@@ -70,7 +70,7 @@ export type ToolExecutionStatus = (typeof TOOL_EXECUTION_STATUSES)[number];
 export const LOG_LEVELS = ['debug', 'info', 'warn', 'error'] as const;
 export type LogLevel = (typeof LOG_LEVELS)[number];
 
-export const PROVIDER_NAMES = ['mock', 'anthropic', 'openai'] as const;
+export const PROVIDER_NAMES = ['mock', 'cloudflare', 'anthropic', 'openai', 'gemini', 'openrouter', 'custom'] as const;
 export type ProviderName = (typeof PROVIDER_NAMES)[number];
 
 export function isRunStatus(value: unknown): value is RunStatus {

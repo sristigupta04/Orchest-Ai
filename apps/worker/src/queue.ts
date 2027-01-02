@@ -11,6 +11,7 @@ import { assertTopology, type AmqpChannel, type AmqpConnection } from './topolog
 import {
   NonRetryableJobError,
   RetryableJobError,
+  RunLeasedError,
   type OrchestrationEngine,
 } from './engine.js';
 
@@ -49,6 +50,8 @@ export class RunQueueConsumer {
   private channel: AmqpChannel | null = null;
   private closing = false;
   private consumerTag: string | null = null;
+  private sweepTimer: NodeJS.Timeout | undefined;
+  private tickTimer: NodeJS.Timeout | undefined;
 
   constructor(private readonly options: RunQueueConsumerOptions) {
     this.topology = options.topology ?? defaultQueueTopology();
@@ -96,11 +99,36 @@ export class RunQueueConsumer {
 
     this.connection = connection;
     this.channel = channel;
+    this.options.engine.enqueue = async (job) => {
+      channel.publish(
+        this.topology.exchange,
+        this.topology.routingKey,
+        Buffer.from(JSON.stringify({ ...job, enqueuedAt: new Date().toISOString() })),
+        { persistent: true, contentType: 'application/json', messageId: job.runId },
+      );
+    };
     this.consumerTag = consumeResult.consumerTag;
+    clearInterval(this.tickTimer);
+    this.tickTimer = setInterval(() => {
+      this.options.engine.tick().catch((error: unknown) => {
+        this.options.logger.warn('Checking schedules failed', { error: String(error) });
+      });
+    }, 5000);
+    clearInterval(this.sweepTimer);
+    this.sweepTimer = setInterval(() => {
+      this.options.engine.wakeQuietRuns().catch((error: unknown) => {
+        this.options.logger.warn('Recovery sweep failed', { error: String(error) });
+      });
+      this.options.engine.housekeeping().catch((error: unknown) => {
+        this.options.logger.warn('Housekeeping failed', { error: String(error) });
+      });
+    }, 60000);
   }
 
   async close(): Promise<void> {
     this.closing = true;
+    clearInterval(this.sweepTimer);
+    clearInterval(this.tickTimer);
     try {
       if (this.channel && this.consumerTag) {
         await this.channel.cancel(this.consumerTag).catch(() => undefined);
@@ -151,6 +179,17 @@ export class RunQueueConsumer {
         ...(outcome.reason ? { reason: outcome.reason } : {}),
       });
     } catch (error) {
+      if (error instanceof RunLeasedError) {
+        // Wait in the retry queue without using up an attempt. If the other worker dies, its lease expires.
+        channel.sendToQueue(this.topology.retryQueue, message.content, {
+          persistent: true,
+          contentType: 'application/json',
+          messageId: job.runId,
+        });
+        channel.ack(message);
+        logger.info('Run is busy on another worker; trying again later', { runId: job.runId });
+        return;
+      }
       if (error instanceof RetryableJobError) {
         const nextAttempt = attempt + 1;
         if (nextAttempt < this.maxAttempts) {
@@ -178,6 +217,8 @@ export class RunQueueConsumer {
           attempts: this.maxAttempts,
           error: error.message,
         });
+        // The run may allow more attempts than this worker. Never leave it "running" with no job.
+        await this.options.engine.markRunFailed(job.runId, error.message).catch(() => undefined);
       } else if (error instanceof NonRetryableJobError) {
         logger.error('Job failed permanently', { runId: job.runId, error: error.message });
       } else {

@@ -2,9 +2,9 @@ import type { Metadata } from 'next';
 import './globals.css';
 
 export const metadata: Metadata = {
-  title: 'OrchestAI — Agent orchestration platform',
+  title: 'OrchestAI',
   description:
-    'Create tasks, run AI agent workflows, monitor execution and approve sensitive tool actions.',
+    'Give work to AI agents, follow every step, and approve what they change or send.',
 };
 
 export default function RootLayout({ children }: { children: React.ReactNode }) {

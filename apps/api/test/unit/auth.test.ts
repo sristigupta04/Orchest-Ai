@@ -11,22 +11,22 @@ const OTHER_SECRET = 'other-secret-0123456789abcdef0123456789abcdef';
 describe('token service', () => {
   it('signs and verifies a session token', async () => {
     const tokens = createTokenService(SECRET, 3600);
-    const token = await tokens.sign({ id: 'user-1', email: 'a@example.com', name: 'Ada', role: 'admin' });
+    const token = await tokens.sign({ id: 'user-1', email: 'a@example.com', name: 'Ada', role: 'admin', sessionVersion: 3 });
     const user = await tokens.verify(token);
-    expect(user).toEqual({ id: 'user-1', email: 'a@example.com', name: 'Ada', role: 'admin' });
+    expect(user).toEqual({ id: 'user-1', email: 'a@example.com', name: 'Ada', role: 'admin', sessionVersion: 3 });
   });
 
   it('rejects tokens signed with another secret and malformed tokens', async () => {
     const signer = createTokenService(OTHER_SECRET, 3600);
     const verifier = createTokenService(SECRET, 3600);
-    const foreign = await signer.sign({ id: 'user-1', email: 'a@example.com', name: 'Ada', role: 'admin' });
+    const foreign = await signer.sign({ id: 'user-1', email: 'a@example.com', name: 'Ada', role: 'admin', sessionVersion: 3 });
     await expect(verifier.verify(foreign)).rejects.toMatchObject({ statusCode: 401, code: 'UNAUTHORIZED' });
     await expect(verifier.verify('not-a-jwt')).rejects.toMatchObject({ statusCode: 401 });
   });
 
   it('rejects expired tokens', async () => {
     const tokens = createTokenService(SECRET, -10);
-    const token = await tokens.sign({ id: 'user-1', email: 'a@example.com', name: 'Ada', role: 'admin' });
+    const token = await tokens.sign({ id: 'user-1', email: 'a@example.com', name: 'Ada', role: 'admin', sessionVersion: 3 });
     await expect(tokens.verify(token)).rejects.toMatchObject({ statusCode: 401 });
   });
 });

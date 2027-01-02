@@ -4,8 +4,10 @@ import {
   NonRetryableJobError,
   OrchestrationEngine,
   RetryableJobError,
+  RunLeasedError,
 } from '../../src/engine.js';
-import { createTestPrisma, prepareTestDatabase, resetDatabase } from './helpers.js';
+import { encryptSecret, parseEncryptionKey } from '@orchestai/shared/node';
+import { createTestPrisma, prepareTestDatabase, resetDatabase, TEST_ENCRYPTION_KEY } from './helpers.js';
 
 function tavilyResponse(query: string): Response {
   return new Response(
@@ -67,7 +69,13 @@ describe('orchestration engine lifecycle (PostgreSQL)', () => {
     const user = await prisma.user.create({
       data: { email: `user-${Date.now()}-${Math.random()}@example.com`, name: 'Test User', passwordHash: 'x' },
     });
-    const project = await prisma.project.create({ data: { name: 'Test Project', userId: user.id } });
+    const project = await prisma.project.create({
+      data: {
+        name: 'Test Project',
+        user: { connect: { id: user.id } },
+        workspace: { create: { name: 'Test', members: { create: { userId: user.id, role: 'owner' } } } },
+      },
+    });
     const agent = await prisma.agentProfile.create({
       data: {
         name: `Agent ${Math.random()}`,
@@ -323,21 +331,31 @@ describe('orchestration engine lifecycle (PostgreSQL)', () => {
     expect(outcome.status).toBe('failed');
     const failedRun = await prisma.agentRun.findUniqueOrThrow({ where: { id: run.id } });
     expect(failedRun.status).toBe('failed');
-    expect(failedRun.error).toContain('ANTHROPIC_API_KEY');
+    expect(failedRun.error).toContain('PROVIDER_NOT_CONFIGURED');
+    expect(failedRun.error).toContain('AI connection');
   });
 
   it('throws RetryableJobError for transient provider errors and fails after the final attempt', async () => {
-    const { run } = await createRun({
+    const { run, user } = await createRun({
       description: 'Use a real model.',
       provider: 'anthropic',
       model: 'some-model',
       tools: [],
       maxAttempts: 2,
     });
+    await prisma.aiProviderConnection.create({
+      data: {
+        userId: user.id,
+        provider: 'anthropic',
+        baseUrl: 'https://anthropic.test',
+        apiKeyCiphertext: encryptSecret('sk-test-key', parseEncryptionKey(TEST_ENCRYPTION_KEY)),
+        apiKeyLast4: '-key',
+      },
+    });
     const fetchImpl = vi.fn(
       async () => new Response(JSON.stringify({ error: 'overloaded' }), { status: 503 }),
     ) as unknown as typeof fetch;
-    const env = { ANTHROPIC_API_KEY: 'sk-test-key', ANTHROPIC_BASE_URL: 'https://anthropic.test' };
+    const env = { CONNECTION_ENCRYPTION_KEY: TEST_ENCRYPTION_KEY };
     const engine = new OrchestrationEngine({ prisma, env, fetchImpl });
 
     await expect(engine.processJob({ runId: run.id, kind: 'start', attempt: 0 })).rejects.toBeInstanceOf(
@@ -355,5 +373,72 @@ describe('orchestration engine lifecycle (PostgreSQL)', () => {
     expect(failedRun.status).toBe('failed');
     expect(failedRun.error).toContain('after 2 attempts');
     expect(fetchImpl).toHaveBeenCalledTimes(2);
+  });
+
+  it('lets only one worker process a run, and recovers when a lease expires', async () => {
+    const { run } = await createRun({ description: 'Plain task' });
+    const engine = new OrchestrationEngine({ prisma, env: baseEnv });
+    const lease = (ms: number) =>
+      prisma.agentRun.update({
+        where: { id: run.id },
+        data: { leaseOwner: 'other-worker', leaseExpiresAt: new Date(Date.now() + ms) },
+      });
+    await lease(60000);
+    await expect(engine.processJob({ runId: run.id, kind: 'start' })).rejects.toBeInstanceOf(RunLeasedError);
+    await lease(-1000);
+    expect((await engine.processJob({ runId: run.id, kind: 'start' })).status).toBe('completed');
+    const done = await prisma.agentRun.findUniqueOrThrow({ where: { id: run.id } });
+    expect(done.leaseOwner).toBeNull();
+  });
+
+  it('applies workspace tool rules on top of platform rules', async () => {
+    await prisma.toolDefinition.update({ where: { name: 'web_search' }, data: { requiresApproval: false } });
+    const first = await createRun({ description: searchTask });
+    const fetchImpl = vi.fn(async () => tavilyResponse('q')) as unknown as typeof fetch;
+    const engine = new OrchestrationEngine({ prisma, env: baseEnv, fetchImpl });
+    await prisma.workspaceToolPolicy.create({
+      data: { workspaceId: first.project.workspaceId, toolName: 'web_search', requireApproval: true },
+    });
+    expect((await engine.processJob({ runId: first.run.id, kind: 'start' })).status).toBe('awaiting_approval');
+
+    // Blocking the tool while the approval waits must stop it, even after approval.
+    await prisma.workspaceToolPolicy.updateMany({ data: { blocked: true } });
+    await prisma.approvalRequest.updateMany({ data: { status: 'approved' } });
+    expect((await engine.processJob({ runId: first.run.id, kind: 'resume' })).status).toBe('failed');
+    expect(fetchImpl).not.toHaveBeenCalled();
+  });
+
+  it('retries an approved tool after a temporary failure without asking again', async () => {
+    const { run } = await createRun({ description: searchTask });
+    let calls = 0;
+    const fetchImpl = vi.fn(async () => {
+      calls += 1;
+      return calls === 1 ? new Response('{}', { status: 503 }) : tavilyResponse('q');
+    }) as unknown as typeof fetch;
+    const engine = new OrchestrationEngine({ prisma, env: baseEnv, fetchImpl });
+    await engine.processJob({ runId: run.id, kind: 'start' });
+    await prisma.approvalRequest.updateMany({ data: { status: 'approved' } });
+    await expect(engine.processJob({ runId: run.id, kind: 'resume', attempt: 0 })).rejects.toBeInstanceOf(RetryableJobError);
+    expect((await engine.processJob({ runId: run.id, kind: 'resume', attempt: 1 })).status).toBe('completed');
+    expect(await prisma.approvalRequest.count()).toBe(1);
+  });
+
+  it("uses the key of the person who started the run, never the project owner's", async () => {
+    const { run, user } = await createRun({ description: 'x', provider: 'anthropic', model: 'm', tools: [] });
+    await prisma.aiProviderConnection.create({
+      data: {
+        userId: user.id,
+        provider: 'anthropic',
+        baseUrl: 'https://anthropic.test',
+        apiKeyCiphertext: encryptSecret('owner-secret', parseEncryptionKey(TEST_ENCRYPTION_KEY)),
+        apiKeyLast4: 'cret',
+      },
+    });
+    const starter = await prisma.user.create({ data: { email: 'starter@example.com', name: 'S', passwordHash: 'x' } });
+    await prisma.agentRun.update({ where: { id: run.id }, data: { createdById: starter.id } });
+    const fetchImpl = vi.fn() as unknown as typeof fetch;
+    const engine = new OrchestrationEngine({ prisma, env: { CONNECTION_ENCRYPTION_KEY: TEST_ENCRYPTION_KEY }, fetchImpl });
+    expect((await engine.processJob({ runId: run.id, kind: 'start' })).status).toBe('failed');
+    expect(fetchImpl).not.toHaveBeenCalled();
   });
 });

@@ -6,6 +6,8 @@ import type {
   ProviderConfigSummary,
 } from './types.js';
 
+import type { TeamPlan } from '../plan.js';
+
 /** Model name used by the mock provider. Not a real model. */
 export const MOCK_MODEL = 'mock-orchestrator';
 
@@ -21,6 +23,28 @@ function extractSearchQuery(text: string): string {
 
 function truncate(text: string, max: number): string {
   return text.length <= max ? text : `${text.slice(0, max)}...`;
+}
+
+/** Two parallel steps and one that combines them, so the whole team flow can be tried without a real model. */
+function mockPlan(request: LlmRequest): TeamPlan {
+  const agents = request.planAgents ?? [];
+  const agent = (index: number) => agents[index % agents.length] ?? '';
+  const goal = truncate(request.messages[0]?.content ?? '', 1000);
+  return {
+    objective: `Mock plan for: ${truncate(goal.replace(/\s+/g, ' '), 200)}`,
+    steps: [
+      { key: 'first', title: 'First part', instructions: goal, agent: agent(0), dependsOn: [], expectedOutput: 'A draft' },
+      { key: 'second', title: 'Second part', instructions: goal, agent: agent(1), dependsOn: [], expectedOutput: 'A draft' },
+      {
+        key: 'combine',
+        title: 'Combine both parts',
+        instructions: 'Combine the earlier results.',
+        agent: agent(2),
+        dependsOn: ['first', 'second'],
+        expectedOutput: 'One result',
+      },
+    ],
+  };
 }
 
 /**
@@ -49,6 +73,17 @@ export class MockProvider implements LlmProvider {
 
   async complete(request: LlmRequest, _options?: CompleteOptions): Promise<LlmResponse> {
     const model = request.model || MOCK_MODEL;
+    const reply = (content: string): LlmResponse => ({
+      content,
+      toolCalls: [],
+      stopReason: 'end_turn',
+      provider: 'mock',
+      model,
+    });
+    if (request.purpose === 'plan') return reply(JSON.stringify(mockPlan(request)));
+    if (request.purpose === 'summary') {
+      return reply(`Mock provider summary of the team's results:\n${truncate(request.messages[0]?.content ?? '', 3000)}`);
+    }
     const toolMessages = request.messages.filter((message) => message.role === 'tool');
     const lastUserMessage = [...request.messages].reverse().find((message) => message.role === 'user');
     const userText = lastUserMessage?.content ?? '';
@@ -85,7 +120,7 @@ export class MockProvider implements LlmProvider {
 
     const snippet = truncate(userText.replace(/\s+/g, ' ').trim(), 300);
     return {
-      content: `Mock provider response: I received the task "${snippet}". No tool call was requested. Configure a real provider (anthropic) on the agent profile to use a real language model.`,
+      content: `Mock provider response: I received the task "${snippet}". No tool call was requested. Choose a real provider on the agent to use a real language model.`,
       toolCalls: [],
       stopReason: 'end_turn',
       provider: 'mock',

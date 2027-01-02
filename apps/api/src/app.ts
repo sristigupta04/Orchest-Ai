@@ -3,7 +3,7 @@ import cors from '@fastify/cors';
 import rateLimit from '@fastify/rate-limit';
 import { Prisma, type PrismaClient } from '@prisma/client';
 import { ZodError } from 'zod';
-import { createLogger, type Logger } from '@orchestai/shared';
+import { createLogger, ToolError, type Logger } from '@orchestai/shared';
 import type { ApiConfig } from './config.js';
 import { AppError, unauthorized } from './errors.js';
 import { createTokenService } from './auth/token.js';
@@ -13,7 +13,10 @@ import { authRoutes } from './routes/auth.js';
 import { dashboardRoutes } from './routes/dashboard.js';
 import { projectRoutes } from './routes/projects.js';
 import { agentRoutes } from './routes/agents.js';
+import { skillRoutes } from './routes/skills.js';
 import { taskRoutes } from './routes/tasks.js';
+import { chatRoutes } from './routes/chat.js';
+import { activityRoutes } from './routes/activity.js';
 import { runRoutes } from './routes/runs.js';
 import { approvalRoutes } from './routes/approvals.js';
 import { toolRoutes } from './routes/tools.js';
@@ -21,7 +24,12 @@ import { providerRoutes } from './routes/providers.js';
 import { systemRoutes } from './routes/system.js';
 import { aiConnectionRoutes } from './routes/ai-connections.js';
 import { githubRoutes } from './routes/github.js';
-import { createSafeFetch } from '@orchestai/shared/node';
+import { modelRoutes } from './routes/models.js';
+import { workspaceRoutes } from './routes/workspaces.js';
+import { integrationRoutes } from './routes/integrations.js';
+import { knowledgeRoutes } from './routes/knowledge.js';
+import { workflowRoutes } from './routes/workflows.js';
+import { createSafeFetch, parseEncryptionKey, type IntegrationContext } from '@orchestai/shared/node';
 
 export interface BuildAppOptions {
   config: ApiConfig;
@@ -38,12 +46,12 @@ function errorBody(code: string, message: string, details?: unknown) {
 
 export async function buildApp(options: BuildAppOptions): Promise<FastifyInstance> {
   const logger = options.logger ?? createLogger('api');
-  const app = Fastify({ logger: false, bodyLimit: 1024 * 1024 }) as unknown as FastifyInstance;
+  const app = Fastify({ logger: false, bodyLimit: 1024 * 1024, trustProxy: options.config.trustProxy }) as unknown as FastifyInstance;
 
   await app.register(cors, {
     origin: options.config.webOrigins,
-    methods: ['GET', 'POST', 'PATCH', 'DELETE', 'OPTIONS'],
-    allowedHeaders: ['Content-Type', 'Authorization'],
+    methods: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'],
+    allowedHeaders: ['Content-Type', 'Authorization', 'X-Workspace-Id'],
     maxAge: 600,
   });
 
@@ -67,6 +75,12 @@ export async function buildApp(options: BuildAppOptions): Promise<FastifyInstanc
     options.fetchImpl ??
       (createSafeFetch({ allowLocal: options.config.allowLocalAiEndpoints }) as unknown as typeof fetch),
   );
+  app.decorate('integrations', {
+    prisma: options.prisma,
+    env: process.env,
+    key: options.config.encryptionKey ? parseEncryptionKey(options.config.encryptionKey) : null,
+    fetchImpl: options.fetchImpl,
+  } satisfies IntegrationContext);
   app.decorate('tokens', createTokenService(options.config.authSecret, options.config.tokenTtlSeconds));
   app.decorateRequest('user', null);
 
@@ -77,9 +91,22 @@ export async function buildApp(options: BuildAppOptions): Promise<FastifyInstanc
     }
     const token = header.slice(7).trim();
     if (!token) throw unauthorized('Missing bearer token');
-    request.user = await app.tokens.verify(token);
+    const session = await app.tokens.verify(token);
+    // Read the user on every request so role changes and deleted accounts apply at once.
+    const user = await app.prisma.user.findUnique({
+      where: { id: session.id },
+      select: { id: true, email: true, name: true, role: true, sessionVersion: true },
+    });
+    if (!user) throw unauthorized('Session user no longer exists');
+    if (user.sessionVersion !== session.sessionVersion) throw unauthorized('This session was ended. Sign in again.');
+    request.user = { id: user.id, email: user.email, name: user.name, role: user.role };
   }
   app.decorate('authenticate', authenticate);
+
+  // Answers are data. A browser must never run or frame them.
+  app.addHook('onRequest', async (_request, reply) => {
+    reply.header('x-content-type-options', 'nosniff').header('content-security-policy', "default-src 'none'; frame-ancestors 'none'").header('cache-control', 'no-store');
+  });
 
   app.addHook('onResponse', async (request, reply) => {
     logger.info('Request completed', {
@@ -93,6 +120,9 @@ export async function buildApp(options: BuildAppOptions): Promise<FastifyInstanc
   app.setErrorHandler((error, request, reply) => {
     if (error instanceof AppError) {
       return reply.code(error.statusCode).send(errorBody(error.code, error.message, error.details));
+    }
+    if (error instanceof ToolError) {
+      return reply.code(error.retryable ? 502 : 400).send(errorBody(error.code, error.message));
     }
     if (error instanceof ZodError) {
       return reply.code(400).send(
@@ -137,12 +167,20 @@ export async function buildApp(options: BuildAppOptions): Promise<FastifyInstanc
   await app.register(healthRoutes);
   await app.register(authRoutes);
   await app.register(dashboardRoutes);
+  await app.register(workspaceRoutes);
+  await app.register(modelRoutes);
   await app.register(projectRoutes);
   await app.register(agentRoutes);
+  await app.register(skillRoutes);
   await app.register(taskRoutes);
+  await app.register(chatRoutes);
+  await app.register(activityRoutes);
   await app.register(runRoutes);
   await app.register(approvalRoutes);
   await app.register(toolRoutes);
+  await app.register(integrationRoutes);
+  await app.register(knowledgeRoutes);
+  await app.register(workflowRoutes);
   await app.register(providerRoutes);
   await app.register(systemRoutes);
   await app.register(aiConnectionRoutes);

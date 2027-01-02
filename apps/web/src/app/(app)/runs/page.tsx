@@ -2,7 +2,7 @@
 
 import Link from 'next/link';
 import { useCallback, useEffect, useState } from 'react';
-import { RUN_STATUSES } from '@orchestai/shared';
+import { RUN_STATUSES } from '@orchestai/shared/client';
 import { api, errorMessage } from '@/lib/api';
 import { formatDuration, relativeTime, statusLabel } from '@/lib/format';
 import type { ProjectDto, RunSummaryDto } from '@/lib/types';
@@ -102,6 +102,9 @@ export default function RunsPage() {
           }
         />
 
+        <p role="status" className="sr-only">
+          {runs && !loading ? `${runs.length} ${runs.length === 1 ? 'run' : 'runs'} shown` : ''}
+        </p>
         {loading && !runs ? (
           <LoadingBlock label="Loading runs…" />
         ) : !runs || runs.length === 0 ? (
@@ -131,7 +134,7 @@ export default function RunsPage() {
                       <Link href={`/runs/${run.id}`} className="font-medium text-slate-800 hover:text-ocean-700">
                         {run.taskTitle ?? run.taskId}
                       </Link>
-                      <p className="font-mono text-[11px] text-slate-400">{run.id}</p>
+                      <p className="font-mono text-[11px] text-slate-500">{run.id}</p>
                     </td>
                     <td className="px-5 py-3 text-slate-600">{run.projectName ?? '—'}</td>
                     <td className="px-5 py-3 text-slate-600">{run.agentName ?? '—'}</td>

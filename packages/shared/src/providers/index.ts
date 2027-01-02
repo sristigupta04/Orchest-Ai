@@ -1,19 +1,20 @@
-import type { ProviderName } from '../status.js';
+import { PROVIDER_NAMES, type ProviderName } from '../status.js';
 import { intEnv } from '../env.js';
 import { createSafeFetch } from '../ssrf.js';
 import { AnthropicProvider, DEFAULT_ANTHROPIC_BASE_URL } from './anthropic.js';
 import { MockProvider } from './mock.js';
-import { OpenAIProvider, DEFAULT_OPENAI_BASE_URL } from './openai.js';
-import type { LlmProvider, ProviderConfigSummary } from './types.js';
+import { CLOUDFLARE_MODELS, cloudflareBaseUrl, DEFAULT_PROVIDER, PROVIDER_CATALOG, type ConnectableProvider } from '../catalog.js';
+import { OpenAIProvider } from './openai.js';
+import { ProviderError, type LlmProvider, type ProviderConfigSummary } from './types.js';
 
 export * from './types.js';
-export { AnthropicProvider, DEFAULT_ANTHROPIC_BASE_URL, PROVIDER_OUTPUT_TOKEN_CAP } from './anthropic.js';
+export { AnthropicProvider, DEFAULT_ANTHROPIC_BASE_URL } from './anthropic.js';
 export type { AnthropicProviderOptions } from './anthropic.js';
 export { OpenAIProvider, DEFAULT_OPENAI_BASE_URL } from './openai.js';
 export type { OpenAIProviderOptions } from './openai.js';
 export { MockProvider, MOCK_MODEL } from './mock.js';
 
-export const DEFAULT_LLM_TIMEOUT_MS = 30000;
+export const DEFAULT_LLM_TIMEOUT_MS = 120000;
 
 export type ProviderEnv = Record<string, string | undefined>;
 
@@ -30,11 +31,16 @@ export interface CreateProviderOptions {
   allowLocalEndpoints?: boolean;
 }
 
+/** A provider behind a saved connection can check its key and list its models. */
+export type ConnectedProvider = LlmProvider & { testConnection(): Promise<{ ok: true; models: string[] }> };
+
 /**
  * Builds a provider for a given agent profile configuration.
  * Real providers need a key from the user's connection; there is no env key
  * fallback and no mock fallback.
  */
+export function createProvider(provider: ConnectableProvider, options?: CreateProviderOptions): ConnectedProvider;
+export function createProvider(provider: ProviderName, options?: CreateProviderOptions): LlmProvider;
 export function createProvider(provider: ProviderName, options: CreateProviderOptions = {}): LlmProvider {
   const env = options.env ?? process.env;
   const fetchImpl = options.fetchImpl ?? createSafeFetch({ allowLocal: options.allowLocalEndpoints === true });
@@ -48,10 +54,13 @@ export function createProvider(provider: ProviderName, options: CreateProviderOp
       fetchImpl,
     });
   }
-  if (provider === 'openai') {
+  if (provider !== 'mock') {
+    const baseUrl = options.baseUrl?.trim() || PROVIDER_CATALOG[provider].baseUrl;
+    if (!baseUrl) throw new ProviderError('PROVIDER_BASE_URL_MISSING', 'This connection needs a base URL.');
     return new OpenAIProvider({
+      name: provider,
       apiKey: options.apiKey,
-      baseUrl: options.baseUrl?.trim() || DEFAULT_OPENAI_BASE_URL,
+      baseUrl,
       defaultModel: options.defaultModel,
       timeoutMs,
       fetchImpl,
@@ -60,16 +69,42 @@ export function createProvider(provider: ProviderName, options: CreateProviderOp
   return new MockProvider();
 }
 
-/** The provider the platform suggests as the runtime default. Mock unless set explicitly. */
+/** The provider the platform uses by default: LLM_PROVIDER, or Cloudflare. */
 export function activeRuntimeProvider(env: ProviderEnv = process.env): ProviderName {
-  if (env.LLM_PROVIDER === 'anthropic') return 'anthropic';
-  if (env.LLM_PROVIDER === 'openai') return 'openai';
-  return 'mock';
+  return PROVIDER_NAMES.find((name) => name === env.LLM_PROVIDER?.trim()) ?? DEFAULT_PROVIDER;
 }
 
-/** Provider catalog shown in Settings/System status. Env keys are used for display only, never for runs. */
+/**
+ * Cloudflare credentials from the environment, shared by everyone on this installation.
+ * This is the only provider whose environment credentials are used for runs.
+ */
+export function cloudflareEnv(env: ProviderEnv = process.env) {
+  const accountId = env.CLOUDFLARE_ACCOUNT_ID?.trim() ?? '';
+  const apiKey = env.CLOUDFLARE_API_TOKEN?.trim() ?? '';
+  const missing = [
+    ...(/^[0-9a-f]{32}$/i.test(accountId) ? [] : ['CLOUDFLARE_ACCOUNT_ID']),
+    ...(apiKey ? [] : ['CLOUDFLARE_API_TOKEN']),
+  ];
+  return {
+    model: env.CLOUDFLARE_MODEL?.trim() || CLOUDFLARE_MODELS[0],
+    missing,
+    credentials: missing.length === 0 ? { apiKey, baseUrl: cloudflareBaseUrl(accountId) } : null,
+  };
+}
+
+/** Provider catalog shown in Settings/System status. Apart from Cloudflare, env keys are for display only. */
 export function getProviderStatuses(env: ProviderEnv = process.env): ProviderConfigSummary[] {
+  const cloudflare = cloudflareEnv(env);
   return [
+    {
+      name: 'cloudflare',
+      label: PROVIDER_CATALOG.cloudflare.label,
+      configured: cloudflare.credentials !== null,
+      baseUrl: cloudflare.credentials?.baseUrl ?? null,
+      defaultModel: cloudflare.model,
+      missing: cloudflare.missing,
+      notes: 'Shared by everyone on this installation. A person can also connect their own account in Settings.',
+    },
     createProvider('mock', { env }).configSummary(),
     createProvider('anthropic', { env, apiKey: env.ANTHROPIC_API_KEY }).configSummary(),
     createProvider('openai', { env, apiKey: env.OPENAI_API_KEY }).configSummary(),

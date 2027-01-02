@@ -13,7 +13,8 @@ export const DEAD_LETTER_ROUTING_KEY = 'dead';
 export const MAX_JOB_ATTEMPTS = 3;
 export const RETRY_DELAY_MS = 5000;
 
-export type RunJobKind = 'start' | 'resume';
+/** "index" prepares a document for search. Its runId is the id of the document. */
+export type RunJobKind = 'start' | 'resume' | 'index';
 
 export interface RunJobPayload {
   runId: string;

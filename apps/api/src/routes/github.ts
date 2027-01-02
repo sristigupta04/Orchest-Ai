@@ -12,13 +12,13 @@ import { parseInput } from '../lib/parse.js';
 import { conflict, forbidden, notFound, serviceUnavailable } from '../errors.js';
 import {
   exchangeCodeForTokens,
-  getUserAccessToken,
   listInstallations,
   listRepositories,
   requireGitHubConfig,
   revokeGitHubAuthorization,
   sealToken,
   toAppError,
+  type GitHubDeps,
 } from '../services/github.js';
 
 const STATE_TTL_MS = 10 * 60 * 1000;
@@ -49,11 +49,15 @@ const callbackQuerySchema = z.object({
   error_description: z.string().optional(),
 });
 
+function githubDeps(app: FastifyInstance): GitHubDeps {
+  return { prisma: app.prisma, config: app.config, fetchImpl: app.outboundFetch };
+}
+
 async function buildStatus(app: FastifyInstance, userId: string) {
-  const connection = await app.prisma.gitHubConnection.findUnique({
-    where: { userId },
-    include: { repoSelection: true },
-  });
+  const [connection, repoSelection] = await Promise.all([
+    app.prisma.gitHubConnection.findUnique({ where: { userId } }),
+    app.prisma.gitHubRepoSelection.findUnique({ where: { userId } }),
+  ]);
   const github = app.config.github;
   return {
     appConfigured: Boolean(github),
@@ -65,12 +69,12 @@ async function buildStatus(app: FastifyInstance, userId: string) {
     installationAccountLogin: connection?.installationAccountLogin || null,
     accessTokenExpiresAt: connection?.accessTokenExpiresAt ?? null,
     refreshTokenExpiresAt: connection?.refreshTokenExpiresAt ?? null,
-    selectedRepo: connection?.repoSelection
+    selectedRepo: connection && repoSelection
       ? {
-          repoId: connection.repoSelection.repoId,
-          repoFullName: connection.repoSelection.repoFullName,
-          defaultBranch: connection.repoSelection.defaultBranch,
-          installationId: connection.repoSelection.installationId,
+          repoId: repoSelection.repoId,
+          repoFullName: repoSelection.repoFullName,
+          defaultBranch: repoSelection.defaultBranch,
+          installationId: repoSelection.installationId,
         }
       : null,
   };
@@ -144,7 +148,7 @@ export async function githubRoutes(app: FastifyInstance): Promise<void> {
         stateRow.codeVerifierCiphertext,
         parseEncryptionKey(app.config.encryptionKey),
       );
-      const tokens = await exchangeCodeForTokens(app, {
+      const tokens = await exchangeCodeForTokens(githubDeps(app), {
         code: query.code,
         redirectUri: stateRow.redirectUri,
         codeVerifier: verifier,
@@ -190,7 +194,7 @@ export async function githubRoutes(app: FastifyInstance): Promise<void> {
     const body = parseInput(setupSchema, request.body);
     const userId = request.user!.id;
     try {
-      const installations = await listInstallations(app, userId);
+      const installations = await listInstallations(githubDeps(app), userId);
       const match = installations.find((item) => item.id === body.installationId);
       if (!match) {
         throw forbidden('This GitHub App installation does not belong to your GitHub account.');
@@ -216,7 +220,7 @@ export async function githubRoutes(app: FastifyInstance): Promise<void> {
 
   app.get('/github/installations', { preHandler: app.authenticate }, async (request) => {
     try {
-      const installations = await listInstallations(app, request.user!.id);
+      const installations = await listInstallations(githubDeps(app), request.user!.id);
       const status = await buildStatus(app, request.user!.id);
       return { installations, currentInstallationId: status.installationId };
     } catch (error) {
@@ -226,7 +230,7 @@ export async function githubRoutes(app: FastifyInstance): Promise<void> {
 
   app.get('/github/repos', { preHandler: app.authenticate }, async (request) => {
     try {
-      const repos = await listRepositories(app, request.user!.id);
+      const repos = await listRepositories(githubDeps(app), request.user!.id);
       const selection = await app.prisma.gitHubRepoSelection.findUnique({ where: { userId: request.user!.id } });
       return { repos, selectedRepoId: selection?.repoId ?? null };
     } catch (error) {
@@ -240,7 +244,7 @@ export async function githubRoutes(app: FastifyInstance): Promise<void> {
     try {
       const connection = await app.prisma.gitHubConnection.findUnique({ where: { userId } });
       if (!connection || !connection.installationId) throw conflict('GITHUB_NOT_CONNECTED', 'Connect GitHub first.');
-      const repos = await listRepositories(app, userId);
+      const repos = await listRepositories(githubDeps(app), userId);
       const repo = repos.find((item) => item.id === body.repoId);
       if (!repo) throw notFound('Repository');
       const selection = await app.prisma.gitHubRepoSelection.upsert({
@@ -282,7 +286,7 @@ export async function githubRoutes(app: FastifyInstance): Promise<void> {
   app.delete('/github/connection', { preHandler: app.authenticate }, async (request) => {
     const userId = request.user!.id;
     try {
-      await revokeGitHubAuthorization(app, userId);
+      await revokeGitHubAuthorization(githubDeps(app), userId);
       app.appLog.info('GitHub connection removed', { userId });
       return { deleted: true };
     } catch (error) {

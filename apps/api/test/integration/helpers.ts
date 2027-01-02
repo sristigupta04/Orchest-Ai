@@ -3,6 +3,9 @@ import { existsSync, readFileSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { PrismaClient } from '@prisma/client';
+import type { RunJobPayload } from '@orchestai/shared';
+import { buildApp } from '../../src/app.js';
+import type { JobPublisher } from '../../src/rabbit.js';
 
 /** Repository root (apps/api/test/integration -> repo root). */
 export const repoRoot = resolve(dirname(fileURLToPath(import.meta.url)), '../../../..');
@@ -73,9 +76,15 @@ const TEST_TABLES = [
   'Task',
   'Project',
   'AgentProfile',
+  'Skill',
+  'IntegrationSignIn',
+  'McpServer',
+  'PluginInstallation',
   'ToolDefinition',
   'ProviderSetting',
   'WorkerHeartbeat',
+  'AuditEvent',
+  'Workspace',
   'User',
 ];
 
@@ -86,3 +95,64 @@ export async function resetDatabase(prisma: PrismaClient): Promise<void> {
 }
 
 export const TEST_AUTH_SECRET = 'integration-test-secret-0123456789abcdef0123456789abcdef';
+
+/** App with a fake queue, plus helpers to register people and call the API as them. */
+export async function createTestApp(options: { fetchImpl?: typeof fetch; openSignUp?: boolean } = {}) {
+  prepareTestDatabase();
+  const prisma = createTestPrisma();
+  await resetDatabase(prisma);
+  const jobs: RunJobPayload[] = [];
+  const app = await buildApp({
+    config: {
+      nodeEnv: 'test',
+      host: '127.0.0.1',
+      port: 0,
+      webOrigins: [],
+      webUrl: 'http://web.test',
+      databaseUrl: getTestDatabaseUrl(),
+      authSecret: TEST_AUTH_SECRET,
+      tokenTtlSeconds: 3600,
+      rabbitmqUrl: 'amqp://unused',
+      encryptionKey: Buffer.alloc(32, 5).toString('base64'),
+      allowLocalAiEndpoints: false,
+      openSignUp: options.openSignUp ?? true,
+      trustProxy: false,
+      github: null,
+    },
+    prisma,
+    publisher: {
+      publish: async (job: RunJobPayload) => void jobs.push(job),
+      check: async () => ({ ok: true, detail: 'fake' }),
+      close: async () => undefined,
+    } as unknown as JobPublisher,
+    ...(options.fetchImpl ? { fetchImpl: options.fetchImpl } : {}),
+  });
+  await app.ready();
+
+  async function person(name: string) {
+    const email = `${name}@example.com`;
+    const response = await app.inject({
+      method: 'POST',
+      url: '/auth/register',
+      payload: { name: `${name} test`, email, password: 'password-123' },
+    });
+    const { token, user } = response.json() as { token: string; user: { id: string } };
+    return {
+      id: user.id,
+      email,
+      token,
+      async call(method: 'GET' | 'POST' | 'PATCH' | 'DELETE' | 'PUT', url: string, payload?: object, workspaceId?: string) {
+        const result = await app.inject({
+          method,
+          url,
+          headers: { authorization: `Bearer ${token}`, ...(workspaceId ? { 'x-workspace-id': workspaceId } : {}) },
+          ...(payload ? { payload } : {}),
+        });
+        return { status: result.statusCode, body: result.json() };
+      },
+    };
+  }
+  return { app, prisma, jobs, person, close: async () => { await app.close(); await prisma.$disconnect(); } };
+}
+export type TestApp = Awaited<ReturnType<typeof createTestApp>>;
+export type Person = Awaited<ReturnType<TestApp['person']>>;

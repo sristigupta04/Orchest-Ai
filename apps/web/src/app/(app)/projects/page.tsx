@@ -2,7 +2,8 @@
 
 import Link from 'next/link';
 import { useCallback, useEffect, useState, type FormEvent } from 'react';
-import { createProjectSchema, updateProjectSchema } from '@orchestai/shared';
+import { createProjectSchema, updateProjectSchema } from '@orchestai/shared/client';
+import { useWorkspace } from '@/components/workspace';
 import { api, errorMessage } from '@/lib/api';
 import { formatDate } from '@/lib/format';
 import type { ProjectDto } from '@/lib/types';
@@ -28,6 +29,7 @@ interface ProjectFormState {
 const EMPTY_FORM: ProjectFormState = { name: '', description: '' };
 
 export default function ProjectsPage() {
+  const { can } = useWorkspace();
   const [projects, setProjects] = useState<ProjectDto[] | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
@@ -126,7 +128,7 @@ export default function ProjectsPage() {
       <PageHeader
         title="Projects"
         description="Group tasks and agent runs into projects. Each project has its own default agent and retry configuration."
-        actions={<Button onClick={openCreate}>New project</Button>}
+        actions={can('projects.write') && <Button onClick={openCreate}>New project</Button>}
       />
 
       {error && (
@@ -157,7 +159,7 @@ export default function ProjectsPage() {
                   >
                     {project.name}
                   </Link>
-                  <p className="mt-0.5 text-xs text-slate-400">Updated {formatDate(project.updatedAt)}</p>
+                  <p className="mt-0.5 text-xs text-slate-500">Updated {formatDate(project.updatedAt)}</p>
                 </div>
                 <span className="shrink-0 rounded-full bg-ocean-50 px-2.5 py-0.5 text-xs font-medium text-ocean-700 ring-1 ring-inset ring-ocean-200">
                   {project.runCount ?? 0} runs
@@ -175,20 +177,24 @@ export default function ProjectsPage() {
                   >
                     Open
                   </Link>
-                  <Button variant="ghost" size="sm" onClick={() => openEdit(project)}>
-                    Edit
-                  </Button>
-                  <Button
-                    variant="ghost"
-                    size="sm"
-                    className="!text-rose-600 hover:!bg-rose-50 hover:!text-rose-700"
-                    onClick={() => {
-                      setDeleteError(null);
-                      setDeleting(project);
-                    }}
-                  >
-                    Delete
-                  </Button>
+                  {can('projects.write') && (
+                    <Button variant="ghost" size="sm" onClick={() => openEdit(project)}>
+                      Edit<span className="sr-only"> {project.name}</span>
+                    </Button>
+                  )}
+                  {can('projects.delete') && (
+                    <Button
+                      variant="ghost"
+                      size="sm"
+                      className="!text-rose-600 hover:!bg-rose-50 hover:!text-rose-700"
+                      onClick={() => {
+                        setDeleteError(null);
+                        setDeleting(project);
+                      }}
+                    >
+                      Delete<span className="sr-only"> {project.name}</span>
+                    </Button>
+                  )}
                 </div>
               </div>
             </Card>
@@ -220,7 +226,7 @@ export default function ProjectsPage() {
               onChange={(event) => setForm({ ...form, name: event.target.value })}
               placeholder="e.g. Research Assistant"
               maxLength={100}
-              autoFocus
+              data-autofocus
             />
           </Field>
           <Field label="Description" htmlFor="project-description" error={fieldErrors.description}>
@@ -245,6 +251,7 @@ export default function ProjectsPage() {
         title="Delete project"
         confirmLabel="Delete project"
         loading={deleteLoading}
+        error={deleteError}
         onCancel={() => setDeleting(null)}
         onConfirm={() => void onDelete()}
         description={
@@ -253,7 +260,6 @@ export default function ProjectsPage() {
               Delete <span className="font-semibold text-slate-800">{deleting?.name}</span> together with all its
               tasks, runs, logs and approval records? This cannot be undone.
             </p>
-            {deleteError && <p className="text-sm font-medium text-rose-600">{deleteError}</p>}
           </div>
         }
       />

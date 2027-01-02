@@ -3,7 +3,7 @@
 import Link from 'next/link';
 import { useCallback, useEffect, useState } from 'react';
 import { api, errorMessage } from '@/lib/api';
-import { formatDate, relativeTime } from '@/lib/format';
+import { approvalName, formatDate, relativeTime } from '@/lib/format';
 import type { ApprovalDto } from '@/lib/types';
 import {
   Button,
@@ -18,6 +18,7 @@ import {
   PageHeader,
   Textarea,
 } from '@/components/ui';
+import { useWorkspace } from '@/components/workspace';
 import { StatusBadge } from '@/components/StatusBadge';
 
 type Filter = 'pending' | 'approved' | 'rejected' | 'all';
@@ -30,6 +31,7 @@ const FILTERS: Array<{ value: Filter; label: string }> = [
 ];
 
 export default function ApprovalsPage() {
+  const { can } = useWorkspace();
   const [filter, setFilter] = useState<Filter>('pending');
   const [approvals, setApprovals] = useState<ApprovalDto[] | null>(null);
   const [loading, setLoading] = useState(true);
@@ -89,8 +91,8 @@ export default function ApprovalsPage() {
   return (
     <div>
       <PageHeader
-        title="Approval inbox"
-        description="Tools that require human permission pause the run until you approve or reject them. Rejected tools never execute."
+        title="Approvals"
+        description="Runs pause here when a tool or a team plan needs permission. Rejected requests never execute."
       />
 
       {error && (
@@ -99,15 +101,16 @@ export default function ApprovalsPage() {
         </div>
       )}
 
-      <div className="mb-5 inline-flex rounded-lg bg-slate-100 p-1 text-sm">
+      <div className="mb-5 inline-flex rounded-lg border border-slate-200 bg-white p-1 text-sm">
         {FILTERS.map((item) => (
           <button
             key={item.value}
             type="button"
+            aria-pressed={filter === item.value}
             onClick={() => setFilter(item.value)}
             className={cx(
               'rounded-md px-3 py-1.5 font-medium transition-colors',
-              filter === item.value ? 'bg-white text-slate-900 shadow-sm' : 'text-slate-500 hover:text-slate-700',
+              filter === item.value ? 'bg-ocean-700 text-white' : 'text-slate-600 hover:text-slate-900',
             )}
           >
             {item.label}
@@ -115,6 +118,9 @@ export default function ApprovalsPage() {
         ))}
       </div>
 
+      <p role="status" className="sr-only">
+        {approvals && !loading ? `${approvals.length} ${approvals.length === 1 ? 'request' : 'requests'} shown` : ''}
+      </p>
       {loading && !approvals ? (
         <LoadingBlock label="Loading approval requests…" />
       ) : !approvals || approvals.length === 0 ? (
@@ -135,9 +141,9 @@ export default function ApprovalsPage() {
               <div className="flex flex-wrap items-start justify-between gap-4">
                 <div className="min-w-0 flex-1">
                   <div className="flex flex-wrap items-center gap-2">
-                    <span className="font-mono text-sm font-semibold text-slate-900">{approval.toolName}</span>
+                    <span className="font-mono text-sm font-semibold text-slate-900">{approvalName(approval.toolName)}</span>
                     <StatusBadge status={approval.status} />
-                    <span className="text-xs text-slate-400" title={formatDate(approval.createdAt)}>
+                    <span className="text-xs text-slate-500" title={formatDate(approval.createdAt)}>
                       requested {relativeTime(approval.createdAt)}
                     </span>
                   </div>
@@ -147,7 +153,7 @@ export default function ApprovalsPage() {
                       Run:{' '}
                       <Link
                         href={`/runs/${approval.run.id}`}
-                        className="font-medium text-ocean-700 hover:text-ocean-800"
+                        className="font-medium text-ocean-700 underline hover:text-ocean-800"
                       >
                         {approval.run.taskTitle ?? approval.run.id}
                       </Link>{' '}
@@ -155,7 +161,7 @@ export default function ApprovalsPage() {
                     </p>
                   )}
                   <div className="mt-3">
-                    <p className="text-xs uppercase tracking-wide text-slate-500">Requested tool input</p>
+                    <p className="text-xs uppercase tracking-wide text-slate-500">What will run</p>
                     <JsonBlock value={approval.toolInput} className="mt-1 max-h-48" />
                   </div>
                   {approval.decidedAt && (
@@ -166,11 +172,13 @@ export default function ApprovalsPage() {
                   )}
                 </div>
 
-                {approval.status === 'pending' && (
+                {approval.status === 'pending' && can('approvals.decide') && (
                   <div className="flex shrink-0 flex-col gap-2">
-                    <Button onClick={() => openDecision('approve', approval)}>Approve</Button>
+                    <Button onClick={() => openDecision('approve', approval)}>
+                      Approve<span className="sr-only"> {approvalName(approval.toolName)}, {approval.run?.taskTitle}</span>
+                    </Button>
                     <Button variant="danger-outline" onClick={() => openDecision('reject', approval)}>
-                      Reject
+                      Reject<span className="sr-only"> {approvalName(approval.toolName)}, {approval.run?.taskTitle}</span>
                     </Button>
                   </div>
                 )}
@@ -183,11 +191,11 @@ export default function ApprovalsPage() {
       <Modal
         open={decision !== null}
         onClose={() => setDecision(null)}
-        title={decision?.type === 'approve' ? 'Approve tool action' : 'Reject tool action'}
+        title={decision?.type === 'approve' ? 'Approve request' : 'Reject request'}
         description={
           decision?.type === 'approve'
-            ? 'The worker resumes the run and executes the real tool with the input shown below.'
-            : 'The run ends as rejected. The tool will not be executed.'
+            ? 'The run continues with exactly what is shown below.'
+            : 'The run ends and nothing is executed.'
         }
         footer={
           <>
@@ -199,7 +207,7 @@ export default function ApprovalsPage() {
               onClick={() => void submitDecision()}
               loading={deciding}
             >
-              {decision?.type === 'approve' ? 'Approve and run tool' : 'Reject action'}
+              {decision?.type === 'approve' ? 'Approve and continue' : 'Reject request'}
             </Button>
           </>
         }
@@ -208,7 +216,7 @@ export default function ApprovalsPage() {
           <div className="space-y-4">
             <div className="rounded-lg border border-slate-200 bg-slate-50 p-3 text-sm">
               <p>
-                Tool: <span className="font-mono font-semibold text-slate-900">{decision.approval.toolName}</span>
+                Request: <span className="font-mono font-semibold text-slate-900">{approvalName(decision.approval.toolName)}</span>
               </p>
               <p className="mt-1 text-xs text-slate-600">{decision.approval.reason}</p>
             </div>

@@ -8,10 +8,9 @@ import type {
   LlmToolCall,
   ProviderConfigSummary,
 } from './types.js';
-import { ProviderError } from './types.js';
+import { PROVIDER_OUTPUT_TOKEN_CAP, ProviderError } from './types.js';
 
 export const DEFAULT_ANTHROPIC_BASE_URL = 'https://api.anthropic.com';
-export const PROVIDER_OUTPUT_TOKEN_CAP = 4096;
 
 export interface AnthropicProviderOptions {
   apiKey?: string;

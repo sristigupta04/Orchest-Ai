@@ -11,6 +11,10 @@
       "types": "./dist/index.d.ts",
       "default": "./dist/index.js"
     },
+    "./client": {
+      "types": "./dist/client.d.ts",
+      "default": "./dist/client.js"
+    },
     "./env-file": {
       "types": "./dist/env-file.d.ts",
       "default": "./dist/env-file.js"
@@ -31,11 +35,17 @@
     "test:watch": "vitest"
   },
   "dependencies": {
+    "@modelcontextprotocol/sdk": "^1.32.3",
+    "cron-parser": "^5.12.1",
+    "node-html-parser": "^9.1.0",
+    "playwright-core": "^1.66.1",
+    "unpdf": "^3.1.1",
+    "yaml": "^2.9.1",
     "zod": "^3.24.1"
   },
   "devDependencies": {
     "@types/node": "^22.10.7",
     "typescript": "^5.7.3",
-    "vitest": "^3.0.5"
+    "vitest": "^5.1.2"
   }
 }

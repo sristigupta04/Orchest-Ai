@@ -3,7 +3,7 @@
 import Link from 'next/link';
 import { useParams, useRouter } from 'next/navigation';
 import { useCallback, useEffect, useState, type FormEvent } from 'react';
-import { updateProjectSchema } from '@orchestai/shared';
+import { updateProjectSchema } from '@orchestai/shared/client';
 import { api, errorMessage } from '@/lib/api';
 import { formatDate, relativeTime } from '@/lib/format';
 import type { AgentProfileDto, ProjectDto, RunStatus, TaskDto } from '@/lib/types';
@@ -274,7 +274,7 @@ export default function ProjectDetailPage() {
                       <tr key={task.id} className="hover:bg-slate-50">
                         <td className="px-5 py-3">
                           <p className="font-medium text-slate-800">{task.title}</p>
-                          <p className="line-clamp-1 text-xs text-slate-400">{task.description}</p>
+                          <p className="line-clamp-1 text-xs text-slate-500">{task.description}</p>
                         </td>
                         <td className="px-5 py-3 text-slate-600">{task.agentName ?? '—'}</td>
                         <td className="px-5 py-3">
@@ -292,7 +292,7 @@ export default function ProjectDetailPage() {
                               View run →
                             </Link>
                           ) : (
-                            <span className="text-xs text-slate-400">No run</span>
+                            <span className="text-xs text-slate-500">No run</span>
                           )}
                         </td>
                       </tr>
@@ -310,6 +310,7 @@ export default function ProjectDetailPage() {
         title="Delete project"
         confirmLabel="Delete project"
         loading={deleting}
+        error={deleteError}
         onCancel={() => setDeleteOpen(false)}
         onConfirm={() => void onDelete()}
         description={
@@ -318,7 +319,6 @@ export default function ProjectDetailPage() {
               Delete <span className="font-semibold text-slate-800">{project.name}</span> together with all its
               tasks, runs, logs and approval records? This cannot be undone.
             </p>
-            {deleteError && <p className="text-sm font-medium text-rose-600">{deleteError}</p>}
           </div>
         }
       />

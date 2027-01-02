@@ -1,7 +1,16 @@
 import type { FastifyInstance } from 'fastify';
-import { createAiConnectionSchema, idParamSchema, ProviderError } from '@orchestai/shared';
+import {
+  cloudflareBaseUrl,
+  cloudflareEnv,
+  createAiConnectionSchema,
+  createProvider,
+  idParamSchema,
+  PROVIDER_CATALOG,
+  ProviderError,
+} from '@orchestai/shared';
 import { parseInput } from '../lib/parse.js';
 import { badRequest, notFound } from '../errors.js';
+import { requirePlatformAdmin } from '../services/access.js';
 import {
   buildUserProvider,
   connectionKeyLast4,
@@ -9,19 +18,30 @@ import {
   shapeConnection,
 } from '../services/ai-connections.js';
 
-function defaultBaseUrl(provider: string): string | null {
-  if (provider === 'anthropic') return 'https://api.anthropic.com';
-  if (provider === 'openai') return 'https://api.openai.com/v1';
-  return null;
-}
-
 export async function aiConnectionRoutes(app: FastifyInstance): Promise<void> {
   app.get('/ai-connections', { preHandler: app.authenticate }, async (request) => {
     const connections = await app.prisma.aiProviderConnection.findMany({
       where: { userId: request.user!.id },
       orderBy: { provider: 'asc' },
     });
-    return { connections: connections.map(shapeConnection) };
+    const shared = cloudflareEnv(process.env);
+    return {
+      connections: connections.map(shapeConnection),
+      // Never includes the token or the account ID.
+      shared: { provider: 'cloudflare', configured: shared.credentials !== null, missing: shared.missing, model: shared.model },
+    };
+  });
+
+  app.post('/ai-connections/shared/test', { preHandler: app.authenticate }, async (request) => {
+    requirePlatformAdmin(request.user!);
+    const { credentials, missing } = cloudflareEnv(process.env);
+    if (!credentials) throw badRequest('PROVIDER_NOT_CONFIGURED', `Set ${missing.join(' and ')} on the server`);
+    try {
+      const { models } = await createProvider('cloudflare', { ...credentials, fetchImpl: app.aiFetch }).testConnection();
+      return { ok: true, models };
+    } catch (error) {
+      throw badRequest('PROVIDER_TEST_FAILED', error instanceof ProviderError ? error.message : 'Could not reach Cloudflare.');
+    }
   });
 
   app.post('/ai-connections', { preHandler: app.authenticate }, async (request, reply) => {
@@ -29,7 +49,12 @@ export async function aiConnectionRoutes(app: FastifyInstance): Promise<void> {
     const userId = request.user!.id;
     const ciphertext = encryptConnectionSecret(body.apiKey, app.config);
     const last4 = connectionKeyLast4(body.apiKey);
-    const baseUrl = body.baseUrl && body.baseUrl.length > 0 ? body.baseUrl : defaultBaseUrl(body.provider);
+    if (body.provider === 'cloudflare' && !body.accountId) {
+      throw badRequest('ACCOUNT_ID_REQUIRED', 'Enter your Cloudflare account ID');
+    }
+    const baseUrl =
+      body.provider === 'cloudflare' ? cloudflareBaseUrl(body.accountId!) : body.baseUrl || PROVIDER_CATALOG[body.provider].baseUrl;
+    if (!baseUrl) throw badRequest('BASE_URL_REQUIRED', 'Enter the base URL of this service');
     const connection = await app.prisma.aiProviderConnection.upsert({
       where: { userId_provider: { userId, provider: body.provider } },
       create: {
@@ -49,6 +74,8 @@ export async function aiConnectionRoutes(app: FastifyInstance): Promise<void> {
         apiKeyLast4: last4,
         defaultModel: body.defaultModel || null,
         status: 'untested',
+        models: [],
+        lastTestedAt: null,
       },
     });
     app.appLog.info('AI provider connection saved', { connectionId: connection.id, userId, provider: connection.provider });
@@ -66,11 +93,11 @@ export async function aiConnectionRoutes(app: FastifyInstance): Promise<void> {
       const result = await provider.testConnection();
       const updated = await app.prisma.aiProviderConnection.update({
         where: { id: connection.id },
-        data: { status: 'ok' },
+        data: { status: 'ok', models: result.models.slice(0, 500), lastTestedAt: new Date() },
       });
       return { ok: true, models: result.models, connection: shapeConnection(updated) };
     } catch (error) {
-      await app.prisma.aiProviderConnection.update({ where: { id: connection.id }, data: { status: 'error' } });
+      await app.prisma.aiProviderConnection.update({ where: { id: connection.id }, data: { status: 'error', lastTestedAt: new Date() } });
       if (error instanceof ProviderError) {
         throw badRequest(
           error.code === 'SSRF_BLOCKED' ? 'SSRF_BLOCKED' : 'PROVIDER_TEST_FAILED',

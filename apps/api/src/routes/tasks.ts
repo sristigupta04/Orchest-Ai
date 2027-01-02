@@ -1,18 +1,17 @@
 import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
-import { Prisma } from '@prisma/client';
-import {
-  createTaskSchema,
-  idParamSchema,
-  maxJobAttempts,
-  type ProjectConfig,
-} from '@orchestai/shared';
+import { createTaskSchema, idParamSchema, RUN_STATUSES, type ProjectConfig } from '@orchestai/shared';
 import { parseInput } from '../lib/parse.js';
-import { badRequest, notFound, serviceUnavailable } from '../errors.js';
+import { badRequest, notFound } from '../errors.js';
+import { findTestVersion } from '../services/skills.js';
+import { currentWorkspace, readableTask, requireProject, visibleAgents } from '../services/access.js';
+import { NOT_A_CHAT, rerunTask, startTask } from '../services/tasks.js';
 import { runSummaryInclude, shapeRun } from '../serializers.js';
 
 const taskListQuerySchema = z.object({
   projectId: z.string().min(1).max(64).optional(),
+  status: z.enum(RUN_STATUSES).optional(),
+  q: z.string().trim().max(100).optional(),
   limit: z.coerce.number().int().min(1).max(100).default(25),
 });
 
@@ -21,17 +20,16 @@ export async function taskRoutes(app: FastifyInstance): Promise<void> {
     const body = parseInput(createTaskSchema, request.body);
     const userId = request.user!.id;
 
-    const project = await app.prisma.project.findFirst({
-      where: { id: body.projectId, userId },
-    });
-    if (!project) throw notFound('Project');
+    const project = await requireProject(app, userId, body.projectId, 'tasks.create');
 
     const projectConfig = (project.config ?? {}) as ProjectConfig;
     const requestedAgentId = body.agentId ?? projectConfig.defaultAgentId ?? null;
     const agent = requestedAgentId
-      ? await app.prisma.agentProfile.findUnique({ where: { id: requestedAgentId } })
+      ? await app.prisma.agentProfile.findFirst({
+          where: { id: requestedAgentId, ...visibleAgents(project.workspaceId) },
+        })
       : await app.prisma.agentProfile.findFirst({
-          where: { enabled: true },
+          where: { enabled: true, ...visibleAgents(project.workspaceId) },
           orderBy: { createdAt: 'asc' },
         });
     if (!agent) {
@@ -41,70 +39,32 @@ export async function taskRoutes(app: FastifyInstance): Promise<void> {
       throw badRequest('AGENT_DISABLED', 'The selected agent is disabled');
     }
 
-    const configuredAttempts = Number(projectConfig.maxAttempts ?? maxJobAttempts());
-    const maxAttempts = Number.isFinite(configuredAttempts)
-      ? Math.min(5, Math.max(1, Math.trunc(configuredAttempts)))
-      : maxJobAttempts();
-
-    const { task, run } = await app.prisma.$transaction(async (tx) => {
-      const createdTask = await tx.task.create({
-        data: {
-          projectId: project.id,
-          agentId: agent.id,
-          title: body.title,
-          description: body.description,
-          input: (body.input ?? {}) as Prisma.InputJsonValue,
-          status: 'queued',
-        },
-      });
-      const createdRun = await tx.agentRun.create({
-        data: {
-          taskId: createdTask.id,
-          projectId: project.id,
-          agentId: agent.id,
-          status: 'queued',
-          input: {
-            description: body.description,
-            params: body.input ?? {},
-            title: body.title,
-          } as Prisma.InputJsonValue,
-          attempt: 0,
-          maxAttempts,
-        },
-      });
-      await tx.executionLog.create({
-        data: {
-          runId: createdRun.id,
-          level: 'info',
-          message: 'Run queued. Waiting for a worker to pick up the job.',
-        },
-      });
-      return { task: createdTask, run: createdRun };
-    });
-
-    try {
-      await app.publisher.publish({ runId: run.id, kind: 'start', attempt: 0, reason: 'task-submitted' });
-    } catch (error) {
-      app.appLog.error('Failed to publish run job', {
-        runId: run.id,
-        error: error instanceof Error ? error.message : String(error),
-      });
-      await app.prisma.$transaction([
-        app.prisma.agentRun.update({
-          where: { id: run.id },
-          data: {
-            status: 'failed',
-            error: 'The job queue is unavailable. The task was not processed.',
-            finishedAt: new Date(),
-          },
-        }),
-        app.prisma.task.update({ where: { id: task.id }, data: { status: 'failed' } }),
-      ]);
-      throw serviceUnavailable(
-        'QUEUE_UNAVAILABLE',
-        'The job queue is unavailable. The task was saved, but it could not be queued. Start RabbitMQ and try again.',
-      );
+    const testSkillVersionId = body.testSkill
+      ? await findTestVersion(app.prisma, userId, project.workspaceId, agent.tools, body.testSkill)
+      : null;
+    if (testSkillVersionId && body.mode === 'team') {
+      throw badRequest('SKILL_TEST_SINGLE_AGENT', 'Test a skill with one agent, not with a team');
     }
+
+    const teamAgentIds = body.mode === 'team' ? [...new Set(body.teamAgentIds)] : [];
+    if (teamAgentIds.length > 0) {
+      const usable = await app.prisma.agentProfile.count({
+        where: { id: { in: teamAgentIds }, enabled: true, ...visibleAgents(project.workspaceId) },
+      });
+      if (usable !== teamAgentIds.length) {
+        throw badRequest('TEAM_AGENT_UNAVAILABLE', 'A selected team agent does not exist or is disabled');
+      }
+    }
+
+    const { task, run } = await startTask(app, project, {
+      agentId: agent.id,
+      title: body.title,
+      description: body.description,
+      input: body.input,
+      userId,
+      testSkillVersionId,
+      ...(body.mode === 'team' ? { teamAgentIds } : {}),
+    });
 
     return reply.code(201).send({
       task: { ...task, projectName: project.name, agentName: agent.name, latestRun: run },
@@ -112,23 +72,35 @@ export async function taskRoutes(app: FastifyInstance): Promise<void> {
     });
   });
 
+  app.post('/tasks/:id/runs', { preHandler: app.authenticate }, async (request, reply) => {
+    const { id } = parseInput(idParamSchema, request.params);
+    const userId = request.user!.id;
+    const task = await app.prisma.task.findFirst({ where: { id, ...NOT_A_CHAT }, select: { projectId: true } });
+    if (!task) throw notFound('Task');
+    await requireProject(app, userId, task.projectId, 'tasks.create');
+    return reply.code(201).send({ run: await rerunTask(app, id, userId) });
+  });
+
   app.get('/tasks', { preHandler: app.authenticate }, async (request) => {
     const query = parseInput(taskListQuerySchema, request.query);
-    const userId = request.user!.id;
-    const projects = await app.prisma.project.findMany({ where: { userId }, select: { id: true } });
-    const projectIds = projects.map((project) => project.id);
-    if (query.projectId && !projectIds.includes(query.projectId)) throw notFound('Project');
+    if (query.projectId) await requireProject(app, request.user!.id, query.projectId);
+    const scope = query.projectId
+      ? { projectId: query.projectId }
+      : { project: { workspaceId: (await currentWorkspace(app, request)).id } };
 
     const tasks = await app.prisma.task.findMany({
       where: {
-        projectId: query.projectId ? query.projectId : { in: projectIds },
+        ...scope,
+        ...NOT_A_CHAT,
+        ...(query.status ? { status: query.status } : {}),
+        ...(query.q ? { OR: [{ title: { contains: query.q, mode: 'insensitive' as const } }, { description: { contains: query.q, mode: 'insensitive' as const } }] } : {}),
       },
       orderBy: { createdAt: 'desc' },
       take: query.limit,
       include: {
         project: { select: { id: true, name: true } },
         agent: { select: { id: true, name: true } },
-        runs: { orderBy: { createdAt: 'desc' }, take: 1 },
+        runs: { where: { parentRunId: null }, orderBy: { createdAt: 'desc' }, take: 1 },
       },
     });
 
@@ -145,11 +117,11 @@ export async function taskRoutes(app: FastifyInstance): Promise<void> {
   app.get('/tasks/:id', { preHandler: app.authenticate }, async (request) => {
     const { id } = parseInput(idParamSchema, request.params);
     const task = await app.prisma.task.findFirst({
-      where: { id, project: { userId: request.user!.id } },
+      where: { id, ...readableTask(request.user!.id) },
       include: {
         project: { select: { id: true, name: true } },
         agent: { select: { id: true, name: true, provider: true, model: true } },
-        runs: { orderBy: { createdAt: 'desc' }, include: runSummaryInclude },
+        runs: { where: { parentRunId: null }, orderBy: { createdAt: 'desc' }, include: runSummaryInclude },
       },
     });
     if (!task) throw notFound('Task');

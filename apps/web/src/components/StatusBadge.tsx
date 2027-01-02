@@ -8,7 +8,7 @@ const STATUS_STYLES: Record<string, string> = {
   completed: 'bg-emerald-50 text-emerald-700 ring-emerald-200',
   failed: 'bg-rose-50 text-rose-700 ring-rose-200',
   rejected: 'bg-orange-50 text-orange-700 ring-orange-200',
-  cancelled: 'bg-slate-100 text-slate-500 ring-slate-200',
+  cancelled: 'bg-slate-100 text-slate-600 ring-slate-200',
   pending: 'bg-amber-50 text-amber-800 ring-amber-200',
   approved: 'bg-emerald-50 text-emerald-700 ring-emerald-200',
   succeeded: 'bg-emerald-50 text-emerald-700 ring-emerald-200',
@@ -17,18 +17,29 @@ const STATUS_STYLES: Record<string, string> = {
   degraded: 'bg-amber-50 text-amber-800 ring-amber-200',
   not_configured: 'bg-amber-50 text-amber-800 ring-amber-200',
   enabled: 'bg-emerald-50 text-emerald-700 ring-emerald-200',
-  disabled: 'bg-slate-100 text-slate-500 ring-slate-200',
+  disabled: 'bg-slate-100 text-slate-600 ring-slate-200',
   info: 'bg-ocean-50 text-ocean-700 ring-ocean-200',
   warn: 'bg-amber-50 text-amber-800 ring-amber-200',
   error: 'bg-rose-50 text-rose-700 ring-rose-200',
   debug: 'bg-slate-100 text-slate-600 ring-slate-200',
   waiting_approval: 'bg-amber-50 text-amber-800 ring-amber-200',
-  not_running: 'bg-slate-100 text-slate-500 ring-slate-200',
+  not_running: 'bg-slate-100 text-slate-600 ring-slate-200',
+  waiting: 'bg-amber-50 text-amber-800 ring-amber-200',
+  skipped: 'bg-slate-100 text-slate-600 ring-slate-200',
+  connected: 'bg-emerald-50 text-emerald-700 ring-emerald-200',
+  configured: 'bg-emerald-50 text-emerald-700 ring-emerald-200',
+  ready: 'bg-emerald-50 text-emerald-700 ring-emerald-200',
+  indexing: 'bg-amber-50 text-amber-800 ring-amber-200',
+  update_needed: 'bg-amber-50 text-amber-800 ring-amber-200',
+  sign_in_needed: 'bg-amber-50 text-amber-800 ring-amber-200',
+  untested: 'bg-amber-50 text-amber-800 ring-amber-200',
 };
 
 const DOT_STYLES: Record<string, string> = {
+  ready: 'bg-emerald-500',
+  indexing: 'bg-amber-500',
   queued: 'bg-slate-400',
-  running: 'bg-ocean-500 animate-pulse',
+  running: 'bg-ocean-500 motion-safe:animate-pulse',
   awaiting_approval: 'bg-amber-500',
   completed: 'bg-emerald-500',
   failed: 'bg-rose-500',
@@ -62,7 +73,7 @@ export function StatusBadge({
         className,
       )}
     >
-      {withDot && <span className={cx('h-1.5 w-1.5 rounded-full', dot)} aria-hidden="true" />}
+      {withDot && <span className={cx('h-1.5 w-1.5 rounded-full forced-color-adjust-none', dot)} aria-hidden="true" />}
       <span className="capitalize">{statusLabel(status)}</span>
     </span>
   );

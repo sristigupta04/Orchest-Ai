@@ -1,0 +1,102 @@
+# The whole application on one server. See docs/DEPLOYMENT.md.
+#   docker compose -f infra/docker/docker-compose.app.yml --env-file .env.production up -d --build
+name: orchestai-app
+
+x-server-env: &server-env
+  NODE_ENV: production
+  DATABASE_URL: postgresql://orchestai:${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD}@postgres:5432/orchestai?schema=public
+  RABBITMQ_URL: amqp://orchestai:${RABBITMQ_PASSWORD:?Set RABBITMQ_PASSWORD}@rabbitmq:5672
+  AUTH_SECRET: ${AUTH_SECRET:?Set AUTH_SECRET}
+  CONNECTION_ENCRYPTION_KEY: ${CONNECTION_ENCRYPTION_KEY:?Set CONNECTION_ENCRYPTION_KEY}
+  WEB_URL: ${WEB_URL:?Set WEB_URL}
+  WEB_ORIGIN: ${WEB_URL}
+  ALLOW_SIGN_UP: ${ALLOW_SIGN_UP:-false}
+  TRUST_PROXY: ${TRUST_PROXY:-}
+  LLM_PROVIDER: cloudflare
+  CLOUDFLARE_ACCOUNT_ID: ${CLOUDFLARE_ACCOUNT_ID:-}
+  CLOUDFLARE_API_TOKEN: ${CLOUDFLARE_API_TOKEN:-}
+  TAVILY_API_KEY: ${TAVILY_API_KEY:-}
+
+services:
+  postgres:
+    image: postgres:17-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: orchestai
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+      POSTGRES_DB: orchestai
+    volumes: [postgres:/var/lib/postgresql/data]
+    healthcheck:
+      test: ['CMD-SHELL', 'pg_isready -U orchestai -d orchestai']
+      interval: 5s
+      retries: 20
+
+  rabbitmq:
+    image: rabbitmq:4-alpine
+    restart: unless-stopped
+    hostname: rabbitmq
+    environment:
+      RABBITMQ_DEFAULT_USER: orchestai
+      RABBITMQ_DEFAULT_PASS: ${RABBITMQ_PASSWORD}
+    volumes: [rabbitmq:/var/lib/rabbitmq]
+    healthcheck:
+      test: ['CMD', 'rabbitmq-diagnostics', '-q', 'check_port_connectivity']
+      interval: 10s
+      timeout: 10s
+      retries: 20
+
+  # Changes the database to the version of this release, then ends.
+  migrate:
+    build: &server-build { context: ../.., dockerfile: infra/docker/Dockerfile, target: api }
+    image: orchestai-api
+    environment: *server-env
+    command: ['node', 'scripts/prisma.mjs', 'migrate', 'deploy']
+    depends_on:
+      postgres: { condition: service_healthy }
+
+  api:
+    build: *server-build
+    image: orchestai-api
+    restart: unless-stopped
+    environment: *server-env
+    init: true
+    ports: ['127.0.0.1:${API_PORT:-4000}:4000']
+    depends_on:
+      migrate: { condition: service_completed_successfully }
+      rabbitmq: { condition: service_healthy }
+
+  worker:
+    build:
+      context: ../..
+      dockerfile: infra/docker/Dockerfile
+      # Set WORKER_TARGET=worker for a smaller image without a browser.
+      target: ${WORKER_TARGET:-worker-browser}
+    image: orchestai-worker
+    restart: unless-stopped
+    # Finishes the step it is working on before it stops. Another worker takes over what is left.
+    stop_grace_period: 2m
+    init: true
+    environment:
+      <<: *server-env
+      WORKER_CONCURRENCY: ${WORKER_CONCURRENCY:-3}
+      # Containers normally do not allow Chromium's own sandbox. The container is the boundary then.
+      BROWSER_NO_SANDBOX: ${BROWSER_NO_SANDBOX:-true}
+    depends_on:
+      migrate: { condition: service_completed_successfully }
+      rabbitmq: { condition: service_healthy }
+
+  web:
+    build:
+      context: ../..
+      dockerfile: infra/docker/Dockerfile
+      target: web
+      args: { NEXT_PUBLIC_API_URL: '${API_URL:?Set API_URL}' }
+    image: orchestai-web
+    restart: unless-stopped
+    init: true
+    ports: ['127.0.0.1:${WEB_PORT:-3000}:3000']
+    depends_on: [api]
+
+volumes:
+  postgres:
+  rabbitmq:

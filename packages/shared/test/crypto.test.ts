@@ -19,7 +19,7 @@ describe('secret encryption (AES-256-GCM)', () => {
   it('rejects tampered ciphertext and the wrong key', () => {
     const sealed = encryptSecret('secret-value-123', key);
     const parts = sealed.split('.');
-    const tampered = [parts[0], parts[1], parts[2], `${parts[3].slice(0, -2)}AA`].join('.');
+    const tampered = [parts[0], parts[1], parts[2], `${parts[3][0] === 'A' ? 'B' : 'A'}${parts[3].slice(1)}`].join('.');
     expect(() => decryptSecret(tampered, key)).toThrow();
     expect(() => decryptSecret(sealed, otherKey)).toThrow();
   });

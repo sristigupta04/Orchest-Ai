@@ -6,6 +6,8 @@ export interface LlmToolCall {
   id: string;
   name: string;
   input: Record<string, unknown>;
+  /** Opaque provider data that must be sent back with the call (Gemini thought signatures). */
+  extra?: Record<string, unknown>;
 }
 
 export interface LlmMessage {
@@ -32,11 +34,19 @@ export interface LlmRequest {
   model: string;
   temperature?: number | null;
   maxTokens?: number;
+  /** Why the call is made. Recorded with usage; the mock provider also uses it to pick a reply. */
+  purpose?: 'agent' | 'plan' | 'summary' | 'workflow';
+  /** Names the planner may assign. Only the mock provider reads this. */
+  planAgents?: string[];
 }
 
 export interface LlmUsage {
   inputTokens?: number;
   outputTokens?: number;
+  /** Cost reported by the provider. Never calculated. */
+  costUsd?: number;
+  /** Cloudflare's own usage unit. */
+  neurons?: number;
 }
 
 export interface LlmResponse {
@@ -69,6 +79,9 @@ export interface LlmProvider {
   complete(request: LlmRequest, options?: CompleteOptions): Promise<LlmResponse>;
   configSummary(): ProviderConfigSummary;
 }
+
+/** The longest answer of one model call. Models that think first spend a part of it on thinking. */
+export const PROVIDER_OUTPUT_TOKEN_CAP = 8192;
 
 export class ProviderError extends Error {
   readonly code: string;

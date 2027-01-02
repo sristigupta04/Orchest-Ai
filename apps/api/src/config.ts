@@ -18,6 +18,8 @@ export interface ApiConfig {
   host: string;
   port: number;
   webOrigins: string[];
+  /** Address of the web app, used when another service sends people back. */
+  webUrl: string;
   databaseUrl: string;
   authSecret: string;
   tokenTtlSeconds: number;
@@ -25,6 +27,10 @@ export interface ApiConfig {
   /** 32-byte base64 key for AES-256-GCM encryption of connection secrets. */
   encryptionKey: string | null;
   allowLocalAiEndpoints: boolean;
+  /** False: only people with an invitation can create an account. The first account is always allowed. */
+  openSignUp: boolean;
+  /** Addresses of the reverse proxy in front of the API. Needed for rate limits per client address. */
+  trustProxy: string | false;
   github: GitHubConfig | null;
 }
 
@@ -48,6 +54,10 @@ export function loadGitHubConfig(env: Record<string, string | undefined>): GitHu
 }
 
 export function loadConfig(env: Record<string, string | undefined> = process.env): ApiConfig {
+  const secret = env.AUTH_SECRET ?? '';
+  if (env.NODE_ENV === 'production' && (secret.length < 32 || secret.startsWith('replace-me'))) {
+    throw new Error('AUTH_SECRET must be a random value of at least 32 characters in production');
+  }
   return {
     nodeEnv: env.NODE_ENV ?? 'development',
     host: env.API_HOST?.trim() || '127.0.0.1',
@@ -56,12 +66,15 @@ export function loadConfig(env: Record<string, string | undefined> = process.env
       .split(',')
       .map((origin) => origin.trim())
       .filter(Boolean),
+    webUrl: (env.WEB_URL?.trim() || 'http://127.0.0.1:3000').replace(/\/+$/, ''),
     databaseUrl: requiredEnv('DATABASE_URL', env),
     authSecret: requiredEnv('AUTH_SECRET', env),
     tokenTtlSeconds: intEnv('AUTH_TOKEN_TTL_SECONDS', 86400, env),
     rabbitmqUrl: env.RABBITMQ_URL?.trim() || 'amqp://orchestai:orchestai_dev_password@127.0.0.1:5672',
     encryptionKey: env.CONNECTION_ENCRYPTION_KEY?.trim() || null,
     allowLocalAiEndpoints: env.ALLOW_LOCAL_AI_ENDPOINTS === 'true',
+    openSignUp: env.ALLOW_SIGN_UP?.trim() !== 'false',
+    trustProxy: env.TRUST_PROXY?.trim() || false,
     github: loadGitHubConfig(env),
   };
 }

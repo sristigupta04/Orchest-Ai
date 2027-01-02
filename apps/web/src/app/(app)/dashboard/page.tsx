@@ -15,6 +15,8 @@ import {
   Skeleton,
   StatCard,
 } from '@/components/ui';
+import { BarChart } from '@/components/BarChart';
+import { FirstSteps } from '@/components/FirstSteps';
 import { LinkButton } from '@/components/LinkButton';
 import { StatusBadge } from '@/components/StatusBadge';
 
@@ -49,7 +51,7 @@ export default function DashboardPage() {
   if (loading && !stats) {
     return (
       <div>
-        <PageHeader title="Dashboard" description="Overview of projects, agent runs and pending approvals." />
+        <PageHeader title="Overview" />
         <div className="grid grid-cols-2 gap-4 md:grid-cols-3 xl:grid-cols-6">
           {Array.from({ length: 6 }).map((_, index) => (
             <Skeleton key={index} className="h-28" />
@@ -63,8 +65,8 @@ export default function DashboardPage() {
   return (
     <div>
       <PageHeader
-        title="Dashboard"
-        description="Overview of projects, agent runs and pending approvals. Data is loaded from the API and database."
+        title="Overview"
+        description="Runs, approvals and the state of this workspace."
         actions={
           <>
             <LinkButton href="/runs" variant="secondary">
@@ -83,9 +85,10 @@ export default function DashboardPage() {
 
       {stats && (
         <>
+          <FirstSteps setup={stats.setup} />
           <div className="grid grid-cols-2 gap-4 md:grid-cols-3 xl:grid-cols-6">
-            <StatCard label="Projects" value={stats.projects} hint="Your projects" href="/projects" />
-            <StatCard label="Agent runs" value={stats.totalRuns} hint="All runs in your projects" accent="ocean" />
+            <StatCard label="Projects" value={stats.projects} hint="In this workspace" href="/projects" />
+            <StatCard label="Agent runs" value={stats.totalRuns} hint="Since the start" accent="ocean" />
             <StatCard
               label="Running tasks"
               value={stats.runningTasks}
@@ -97,11 +100,25 @@ export default function DashboardPage() {
             <StatCard
               label="Pending approvals"
               value={stats.pendingApprovals}
-              hint={`${stats.awaitingApprovalRuns} run(s) waiting`}
+              hint="Waiting for a decision"
               accent="amber"
               href="/approvals"
             />
           </div>
+
+          {stats.totalRuns > 0 && (
+            <div className="mt-6">
+              <BarChart
+                title="Runs per day"
+                description="The last 14 days in UTC. Chats are not counted."
+                series={[
+                  { name: 'Completed', color: '#1279b8' },
+                  { name: 'Failed, rejected or cancelled', color: '#e11d48' },
+                ]}
+                days={stats.daily.map(({ day, completed, failed }) => ({ day, values: [completed, failed] }))}
+              />
+            </div>
+          )}
 
           {services && (
             <Card className="mt-6">
@@ -163,7 +180,7 @@ export default function DashboardPage() {
                             <Link href={`/runs/${run.id}`} className="font-medium text-slate-800 hover:text-ocean-700">
                               {run.taskTitle ?? run.taskId}
                             </Link>
-                            <p className="text-xs text-slate-400">{run.agentName ?? 'Agent'}</p>
+                            <p className="text-xs text-slate-500">{run.agentName ?? 'Agent'}</p>
                           </td>
                           <td className="px-5 py-3 text-slate-600">{run.projectName ?? '—'}</td>
                           <td className="px-5 py-3">
@@ -190,7 +207,7 @@ export default function DashboardPage() {
                     <li key={entry.id} className="px-5 py-3">
                       <div className="flex items-center justify-between gap-2">
                         <StatusBadge status={entry.level} withDot={false} />
-                        <span className="text-xs text-slate-400" title={formatDate(entry.createdAt)}>
+                        <span className="text-xs text-slate-500" title={formatDate(entry.createdAt)}>
                           {relativeTime(entry.createdAt)}
                         </span>
                       </div>
@@ -199,7 +216,7 @@ export default function DashboardPage() {
                         href={`/runs/${entry.runId}`}
                         className="mt-1 inline-block text-xs font-medium text-ocean-700 hover:text-ocean-800"
                       >
-                        Open run →
+                        Open run<span className="sr-only">: {entry.message}</span> →
                       </Link>
                     </li>
                   ))}

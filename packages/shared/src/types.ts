@@ -6,6 +6,7 @@ import type {
   ToolExecutionStatus,
 } from './status.js';
 import type { ProviderConfigSummary } from './providers/types.js';
+import type { ToolAccess } from './tools/types.js';
 
 /** API contract types exchanged between the API, worker and web app. */
 
@@ -51,10 +52,16 @@ export interface AgentProfileDto {
   name: string;
   description: string;
   systemPrompt: string;
-  provider: ProviderName;
+  /** Null for built-in agents, which only the platform admin can change. */
+  workspaceId: string | null;
+  provider: ProviderName | 'auto';
   model: string;
+  fallbacks: Array<{ provider: ProviderName; model: string }>;
   temperature: number | null;
   tools: string[];
+  skills: Array<{ skillId: string; name: string; version: number | null; enabled: boolean }>;
+  /** Gets saved notes with each task. */
+  useMemory: boolean;
   enabled: boolean;
   createdAt: string;
   updatedAt: string;
@@ -69,6 +76,19 @@ export interface ToolInfoDto {
   enabled: boolean;
   configured: boolean;
   missingConfig: string[];
+  version: string;
+  owner: string;
+  access: ToolAccess;
+  /** Null for built-in tools. Personal tools work only in runs started by their owner. */
+  source: { kind: 'plugin' | 'mcp'; name: string; personal: boolean } | null;
+  timeoutMs: number;
+  /** Calls allowed per hour in this workspace, and calls started in the last hour. */
+  maxPerHour: number;
+  usedLastHour: number;
+  /** Rules for every workspace, set by the platform admin. */
+  platform: { enabled: boolean; requiresApproval: boolean; maxPerHour: number };
+  /** Extra restrictions of this workspace. */
+  policy: { blocked: boolean; requireApproval: boolean; maxPerHour: number | null };
 }
 
 export interface RunSummaryDto {
@@ -79,6 +99,8 @@ export interface RunSummaryDto {
   agentId: string;
   agentName?: string;
   taskTitle?: string;
+  kind: 'agent' | 'team' | 'workflow' | 'llm' | 'tool' | 'approval';
+  parentRunId: string | null;
   status: RunStatus;
   attempt: number;
   maxAttempts: number;
@@ -107,6 +129,8 @@ export interface ToolExecutionDto {
   output: unknown;
   status: ToolExecutionStatus;
   error: string | null;
+  errorCode: string | null;
+  toolVersion: string | null;
   approvalId: string | null;
   startedAt: string | null;
   finishedAt: string | null;
@@ -153,6 +177,10 @@ export interface DashboardStatsDto {
     message: string;
     createdAt: string;
   }>;
+  /** The last 14 days in UTC. */
+  daily: Array<{ day: string; completed: number; failed: number }>;
+  /** First steps that the workspace has done. */
+  setup: { model: boolean; agent: boolean; task: boolean; document: boolean; workflow: boolean };
 }
 
 export interface ServiceStatusDto {

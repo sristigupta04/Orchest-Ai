@@ -32,6 +32,21 @@ export const runSummaryInclude = {
   agent: { select: { id: true, name: true } },
 } as const;
 
+export const agentInclude = {
+  skills: { select: { skillId: true, version: true, skill: { select: { name: true, enabled: true } } } },
+} as const;
+
+interface AgentWithSkills {
+  skills: Array<{ skillId: string; version: number | null; skill: { name: string; enabled: boolean } }>;
+}
+
+export function shapeAgent<T extends AgentWithSkills>(agent: T) {
+  return {
+    ...agent,
+    skills: agent.skills.map(({ skill, ...assignment }) => ({ ...assignment, ...skill })),
+  };
+}
+
 interface ApprovalWithRun {
   run?: RunWithRelations | null;
   [key: string]: unknown;

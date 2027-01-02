@@ -79,9 +79,15 @@ const TEST_TABLES = [
   'Task',
   'Project',
   'AgentProfile',
+  'Skill',
+  'IntegrationSignIn',
+  'McpServer',
+  'PluginInstallation',
   'ToolDefinition',
   'ProviderSetting',
   'WorkerHeartbeat',
+  'AuditEvent',
+  'Workspace',
   'User',
 ];
 

@@ -1,8 +1,8 @@
-# Local Development
+# Development guide
 
 ## Prerequisites
 
-- Node.js 20 or newer and npm 10+ (tested with Node v26, npm 11).
+- Node.js 22.12 or newer and npm 10+ (tested with Node v22 and v26).
 - Docker Desktop (Windows/macOS) or Docker Engine with Compose v2/v5.
 - Free host ports: 3000, 4000, 5672, 15672, 55432.
 
@@ -38,15 +38,20 @@ Use `npm run setup -- --skip-infra` when PostgreSQL and RabbitMQ are already run
 | `RABBITMQ_MANAGEMENT_URL` | `http://127.0.0.1:15672` | Used by `npm run health` |
 | `AUTH_SECRET` | random local value | Must be 32+ random characters in any shared environment |
 | `AUTH_TOKEN_TTL_SECONDS` | `86400` | JWT lifetime |
-| `LLM_PROVIDER` | `mock` | Suggested runtime default shown in Settings/System status |
-| `ANTHROPIC_API_KEY` | empty | Enables the Anthropic-compatible provider when set |
+| `ALLOW_SIGN_UP` | `true` | `false`: only people with an invitation can make an account |
+| `TRUST_PROXY` | empty | Address or network of your reverse proxy |
+| `LLM_PROVIDER` | `cloudflare` | Default provider for the sample agent and for automatic agents without routes. Use `mock` to work offline |
+| `CLOUDFLARE_ACCOUNT_ID` | empty | Cloudflare account shared by everyone on this installation |
+| `CLOUDFLARE_API_TOKEN` | empty | Workers AI API token. Never returned by the API |
+| `CLOUDFLARE_MODEL` | `@cf/google/gemma-4-26b-a4b-it` | Default Cloudflare model |
+| `ANTHROPIC_API_KEY` | empty | Status hint only. Runs use the key saved in **Settings** |
 | `ANTHROPIC_BASE_URL` | `https://api.anthropic.com` | Gateway or compatible endpoint |
 | `ANTHROPIC_MODEL` | empty | Optional fallback model; normally set per agent profile |
 | `TAVILY_API_KEY` | empty | Enables real `web_search`; without it the tool reports "not configured" |
 | `TAVILY_API_URL` / `TAVILY_TIMEOUT_MS` | `https://api.tavily.com` / `15000` | |
-| `WORKER_ID` / `WORKER_CONCURRENCY` / `WORKER_HEARTBEAT_MS` | `worker-1` / `1` / `5000` | |
+| `WORKER_ID` / `WORKER_CONCURRENCY` / `WORKER_HEARTBEAT_MS` | `worker-1` / `3` / `5000` | |
 | `RETRY_DELAY_MS` / `MAX_JOB_ATTEMPTS` | `5000` / `3` | Retry queue TTL and maximum attempts |
-| `LLM_TIMEOUT_MS` | `30000` | Optional; provider request timeout (shared default) |
+| `LLM_TIMEOUT_MS` | `120000` | Optional; provider request timeout (shared default) |
 
 Never commit `.env`. `.env.example` contains placeholders only.
 
@@ -95,10 +100,10 @@ docker exec orchestai-postgres psql -U orchestai -d postgres -c 'CREATE DATABASE
 
 1. Sign in at http://127.0.0.1:3000.
 2. Open **Getting Started** (or create a project) and choose **New task** from the project or sidebar.
-3. Select **General Assistant** (provider `mock`, tools: `web_search`).
+3. Select **General Assistant** (tools: `web_search`).
 4. Instructions: `Search: latest AI orchestration trends`.
 5. Submit. The run appears in **Runs**; within a second or two it is `awaiting_approval`.
-6. Open **Approval inbox** or the run details.
+6. Open **Approvals** or the run details.
    - **Approve** with `TAVILY_API_KEY` unset: the worker resumes, the real tool step runs once and fails with `TOOL_NOT_CONFIGURED`; the run is `failed` with a clear error. With a valid key the tool returns results and the run completes.
    - **Reject**: the run becomes `rejected`; the tool is never executed; the tool execution record stays without `startedAt` and without output.
 7. **System status** shows PostgreSQL, RabbitMQ (message/consumer counts), worker heartbeat and LLM provider state; it refreshes every 5 seconds.
@@ -113,6 +118,26 @@ npm run verify           # typecheck, lint, build, test
 npm run verify -- --fast # typecheck, lint, build only
 ```
 
+### Browser journey
+
+`npm run test:e2e` plays a new user in a real browser against the stack that is running: account, team, skill, two agents, tool rules, a published workflow, a team task with approvals, result, logs, usage, signing out and in again. It calls real models and searches, takes about two minutes, and leaves its data behind. Set `BROWSER_EXECUTABLE_PATH`, or install Google Chrome.
+
+`E2E_SCREENSHOTS=<folder>` saves a picture of each step. `E2E_RESTART_WORKER="<command>"` runs your command, for example one that kills and restarts the worker, while a step is running. The journey then also proves that the run continues.
+
+### Keyboard and narrow screens
+
+`npm run test:keyboard` checks that the focus is never lost, that one key does not do too much, and that every page fits 320 pixels. It uses the mock model and takes about 15 seconds.
+
+### Load
+
+`npm run test:load` measures a running stack with the mock model. Start the API with `TRUST_PROXY=127.0.0.1`. See [SYSTEM_DESIGN.md](SYSTEM_DESIGN.md#measured-load) for results.
+
+### CI
+
+`.github/workflows/ci.yml` runs lint, build, typecheck and all tests on GitHub for each push.
+
+### Good to know
+
 Integration tests truncate tables in `orchestai_test` and run RabbitMQ tests on temporary queues/exchanges named `orchestai.test.<pid>.<time>.*`, which they delete afterwards. The tests refuse to run if `TEST_DATABASE_URL` does not point to a database whose name contains `test`.
 
 ## Troubleshooting
@@ -126,7 +151,7 @@ Integration tests truncate tables in `orchestai_test` and run RabbitMQ tests on 
 | Run stays `queued` | No worker is consuming; check worker logs and RabbitMQ management UI |
 | Approval returns `503 QUEUE_UNAVAILABLE` | RabbitMQ is down; the approval was rolled back, retry after RabbitMQ is back |
 | `web_search` fails with `TOOL_NOT_CONFIGURED` | Set `TAVILY_API_KEY` in `.env` and restart the worker |
-| `anthropic` provider fails with "not configured" | Set `ANTHROPIC_API_KEY` (and restart the worker); choose a model on the agent profile |
+| `anthropic` provider fails with "not configured" | Connect the provider in **Settings** as the person who starts the task, then choose a model on the agent |
 | Web app cannot reach the API | Ensure the API runs on `127.0.0.1:4000`; the web app uses `NEXT_PUBLIC_API_URL` or the same default |
 | Prototype/package compile errors after pulling | `npm run db:generate && npm run build -w @orchestai/shared` |
 | Tests fail with "prisma migrate deploy failed" | Test database missing: create `orchestai_test` (see above) or restart infra to run the init script |

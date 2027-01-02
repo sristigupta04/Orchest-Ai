@@ -1,11 +1,12 @@
 'use client';
 
-import type { UserDto } from '@orchestai/shared';
+import type { UserDto } from '@orchestai/shared/client';
 
 export const API_BASE = (process.env.NEXT_PUBLIC_API_URL || 'http://127.0.0.1:4000').replace(/\/+$/, '');
 
 const TOKEN_KEY = 'orchestai.token';
 const USER_KEY = 'orchestai.user';
+const WORKSPACE_KEY = 'orchestai.workspace';
 
 export class ApiError extends Error {
   readonly status: number;
@@ -49,19 +50,36 @@ export function clearSession(): void {
   try {
     window.localStorage.removeItem(TOKEN_KEY);
     window.localStorage.removeItem(USER_KEY);
+    window.localStorage.removeItem(WORKSPACE_KEY);
   } catch {
     // ignore storage errors
   }
 }
 
+export function getWorkspaceId(): string | null {
+  if (typeof window === 'undefined') return null;
+  try {
+    return window.localStorage.getItem(WORKSPACE_KEY);
+  } catch {
+    return null;
+  }
+}
+
+export function setWorkspaceId(id: string): void {
+  window.localStorage.setItem(WORKSPACE_KEY, id);
+}
+
 interface RequestOptions {
-  method?: 'GET' | 'POST' | 'PATCH' | 'DELETE';
+  method?: 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE';
   body?: unknown;
   auth?: boolean;
 }
 
 export async function api<T>(path: string, options: RequestOptions = {}): Promise<T> {
-  const headers: Record<string, string> = { 'content-type': 'application/json' };
+  const headers: Record<string, string> = {};
+  if (options.body !== undefined) headers['content-type'] = 'application/json';
+  const workspaceId = getWorkspaceId();
+  if (workspaceId && options.auth !== false) headers['x-workspace-id'] = workspaceId;
   const token = getToken();
   if (token && options.auth !== false) headers.authorization = `Bearer ${token}`;
 
@@ -112,4 +130,11 @@ export function errorMessage(error: unknown): string {
   if (error instanceof ApiError) return error.message;
   if (error instanceof Error) return error.message;
   return 'Unexpected error';
+}
+
+/** Loads a file that needs the sign-in, as an address for an image or a download. Revoke it when done. */
+export async function fileUrl(path: string): Promise<string> {
+  const response = await fetch(`${API_BASE}${path}`, { headers: { authorization: `Bearer ${getToken() ?? ''}` } });
+  if (!response.ok) throw new ApiError(response.status, 'FILE_ERROR', 'The file could not be loaded.');
+  return URL.createObjectURL(await response.blob());
 }

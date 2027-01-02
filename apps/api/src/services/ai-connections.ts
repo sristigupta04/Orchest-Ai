@@ -1,7 +1,7 @@
 import type { ApiConfig } from '../config.js';
 import { AppError, serviceUnavailable } from '../errors.js';
 import { decryptSecret, encryptSecret, parseEncryptionKey, secretLast4 } from '@orchestai/shared/node';
-import { AnthropicProvider, OpenAIProvider, type CompleteOptions } from '@orchestai/shared';
+import { aiConnectionProviderSchema, createProvider, type CompleteOptions } from '@orchestai/shared';
 
 export interface ConnectionShape {
   id: string;
@@ -11,6 +11,8 @@ export interface ConnectionShape {
   defaultModel: string | null;
   apiKeyLast4: string;
   status: string;
+  models: string[];
+  lastTestedAt: Date | null;
   createdAt: Date;
   updatedAt: Date;
 }
@@ -23,6 +25,8 @@ export function shapeConnection(connection: {
   defaultModel: string | null;
   apiKeyLast4: string;
   status: string;
+  models: string[];
+  lastTestedAt: Date | null;
   createdAt: Date;
   updatedAt: Date;
 }): ConnectionShape {
@@ -34,6 +38,8 @@ export function shapeConnection(connection: {
     defaultModel: connection.defaultModel,
     apiKeyLast4: connection.apiKeyLast4,
     status: connection.status,
+    models: connection.models,
+    lastTestedAt: connection.lastTestedAt,
     createdAt: connection.createdAt,
     updatedAt: connection.updatedAt,
   };
@@ -79,25 +85,18 @@ export function buildUserProvider(
   timeoutMs?: number,
 ) {
   const apiKey = decryptConnectionSecret(connection.apiKeyCiphertext, config);
-  if (connection.provider === 'anthropic') {
-    return new AnthropicProvider({
-      apiKey,
-      ...(connection.baseUrl ? { baseUrl: connection.baseUrl } : {}),
-      ...(connection.defaultModel ? { defaultModel: connection.defaultModel } : {}),
-      timeoutMs,
-      fetchImpl,
-    });
+  const parsed = aiConnectionProviderSchema.safeParse(connection.provider);
+  if (!parsed.success) {
+    throw new AppError(400, 'UNSUPPORTED_PROVIDER', `Provider "${connection.provider}" does not use an API connection.`);
   }
-  if (connection.provider === 'openai') {
-    return new OpenAIProvider({
-      apiKey,
-      ...(connection.baseUrl ? { baseUrl: connection.baseUrl } : {}),
-      ...(connection.defaultModel ? { defaultModel: connection.defaultModel } : {}),
-      timeoutMs,
-      fetchImpl,
-    });
-  }
-  throw new AppError(400, 'UNSUPPORTED_PROVIDER', `Provider "${connection.provider}" does not use an API connection.`);
+  return createProvider(parsed.data, {
+    env: process.env,
+    apiKey,
+    baseUrl: connection.baseUrl ?? undefined,
+    defaultModel: connection.defaultModel ?? undefined,
+    timeoutMs,
+    fetchImpl,
+  });
 }
 
 export type { CompleteOptions };

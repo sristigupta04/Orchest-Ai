@@ -67,23 +67,39 @@ describe('web_search tool', () => {
       query: 'ai orchestration',
       answer: 'Short answer',
       results: [
-        { title: 'Result A', url: 'https://example.com/a', snippet: 'Snippet A', score: 0.91 },
-        { title: 'Result B', url: 'https://example.com/b', snippet: 'Snippet B', score: null },
+        { title: 'Result A', url: 'https://example.com/a', snippet: 'Snippet A', score: 0.91, publishedDate: null },
+        { title: 'Result B', url: 'https://example.com/b', snippet: 'Snippet B', score: null, publishedDate: null },
       ],
     });
     expect(result.summary).toContain('2 result(s)');
   });
 
-  it('reports provider HTTP errors and empty results as tool errors', async () => {
+  it('can ask for recent news, keeps the dates and ignores invalid optional values', async () => {
+    const fetchImpl = vi.fn(async (_url: string, _init?: RequestInit) =>
+      jsonResponse(200, { results: [{ title: 'N', url: 'https://example.com/n', published_date: 'Mon, 14 Dec 2026 13:17:00 GMT' }] }),
+    );
+    const context = { env: { TAVILY_API_KEY: 'tvly-key' }, fetchImpl: fetchImpl as unknown as typeof fetch };
+    const result = await webSearchTool.execute({ query: 'x', topic: 'news', timeRange: 'month' }, context);
+    expect(JSON.parse(String(fetchImpl.mock.calls[0][1]?.body))).toMatchObject({ topic: 'news', time_range: 'month' });
+    expect(result.output).toMatchObject({ results: [{ publishedDate: 'Mon, 14 Dec 2026 13:17:00 GMT' }] });
+    await webSearchTool.execute({ query: 'x', topic: 'sports', timeRange: null, maxResults: 50 }, context);
+    expect(JSON.parse(String(fetchImpl.mock.calls[1][1]?.body))).toEqual({ query: 'x', max_results: 5, search_depth: 'basic' });
+  });
+
+  it('reports provider HTTP errors as tool errors, and says when nothing was found', async () => {
     const failing = vi.fn(async () => jsonResponse(502, { detail: 'bad gateway' })) as unknown as typeof fetch;
     await expect(
       webSearchTool.execute({ query: 'x' }, { env: { TAVILY_API_KEY: 'tvly-key' }, fetchImpl: failing }),
     ).rejects.toMatchObject({ code: 'TOOL_PROVIDER_ERROR', retryable: true });
 
     const empty = vi.fn(async () => jsonResponse(200, { results: [] })) as unknown as typeof fetch;
+    const nothing = await webSearchTool.execute({ query: 'x' }, { env: { TAVILY_API_KEY: 'tvly-key' }, fetchImpl: empty });
+    expect(nothing.output).toMatchObject({ results: [], note: expect.stringContaining('Nothing was found') });
+
+    const usedUp = vi.fn(async () => jsonResponse(432, {})) as unknown as typeof fetch;
     await expect(
-      webSearchTool.execute({ query: 'x' }, { env: { TAVILY_API_KEY: 'tvly-key' }, fetchImpl: empty }),
-    ).rejects.toMatchObject({ code: 'TOOL_EMPTY_RESULT' });
+      webSearchTool.execute({ query: 'x' }, { env: { TAVILY_API_KEY: 'tvly-key' }, fetchImpl: usedUp }),
+    ).rejects.toMatchObject({ code: 'TOOL_QUOTA_EXHAUSTED', retryable: false });
   });
 
   it('maps network failures to a retryable ToolError', async () => {

@@ -2,7 +2,6 @@ import type { PrismaClient } from '@prisma/client';
 import {
   DEFAULT_GITHUB_API_URL,
   GitHubApiError,
-  ToolError,
   decryptSecret,
   encryptSecret,
   getRepositoryFile,
@@ -13,8 +12,8 @@ import {
   refreshUserAccessToken,
   type GitHubAppAuth,
   type GitHubOAuthCredentials,
-  type GitHubToolAccess,
 } from '@orchestai/shared/node';
+import { ToolError, type GitHubToolAccess } from '@orchestai/shared';
 
 export interface WorkerGitHubDeps {
   prisma: PrismaClient;

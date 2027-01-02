@@ -47,7 +47,6 @@ describe('OrchestAI API integration', () => {
   const auth = (token: string) => ({ authorization: `Bearer ${token}` });
 
   beforeAll(async () => {
-    delete process.env.TAVILY_API_KEY;
     prepareTestDatabase();
     prisma = createTestPrisma();
     await resetDatabase(prisma);
@@ -78,6 +77,8 @@ describe('OrchestAI API integration', () => {
       rabbitmqUrl: 'amqp://unused',
       encryptionKey: Buffer.alloc(32, 5).toString('base64'),
       allowLocalAiEndpoints: false,
+      openSignUp: true,
+      trustProxy: false,
       github: null,
     };
     app = await buildApp({
@@ -564,8 +565,8 @@ describe('OrchestAI API integration', () => {
       const response = await app.inject({ method: 'GET', url: '/providers', headers: auth(tokenA) });
       expect(response.statusCode).toBe(200);
       const body = response.json();
-      expect(body.activeRuntimeProvider).toBe('mock');
-      expect(body.providers.map((provider: { name: string }) => provider.name)).toEqual(['mock', 'anthropic', 'openai']);
+      expect(body.activeRuntimeProvider).toBe('cloudflare');
+      expect(body.providers.map((provider: { name: string }) => provider.name)).toEqual(['cloudflare', 'mock', 'anthropic', 'openai']);
       expect(body.providers.find((provider: { name: string }) => provider.name === 'anthropic').configured).toBe(
         false,
       );
